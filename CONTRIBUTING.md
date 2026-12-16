@@ -1,12 +1,21 @@
 # 参与 SciWeaver 开发
 
-## 首次发布前
+## 公开协作
 
-维护者本地的旧历史包含私有备份和协作记录。**禁止直接推送旧分支、标签或镜像。** 保留本地历史。经负责人确认后，从已复核的提交导出不含 .git 的文件快照，复查文件清单、示例值和提交身份，在独立目录初始化无父提交的 main，再发布到指定私有仓库。勿复制整个工作目录。
+在 [GitHub 项目页](https://github.com/Tongtong6668/SciWeaver) 点击 Fork，克隆自己的副本。将原仓库添加为 upstream，开发前同步主分支。
+
+~~~powershell
+git remote add upstream https://github.com/Tongtong6668/SciWeaver.git
+git fetch upstream
+git switch main
+git merge --ff-only upstream/main
+~~~
+
+仓库、Issue、PR 和 CI 日志均公开。只用虚构样本，不提交未发布稿件、作者信息、编辑部内部文件、模型密钥或本地数据库。维护者保留的原始工程包含私有历史，禁止推送旧分支、标签或镜像。
 
 ## 新协作者上手
 
-获得访问权限后克隆私有仓库，在项目根目录执行以下 PowerShell 命令。推荐 Python 3.13。
+在项目根目录执行以下 PowerShell 命令。推荐 Python 3.13。
 
 ~~~powershell
 py -3.13 -m venv .venv
@@ -31,8 +40,8 @@ python scripts/test_offline.py
 1. 在 Issue 中说明目标、验收方式和负责模块。多人同时修改同一文件前先协调。
 2. 从最新 main 创建短期分支，例如 feature/research-cache 或 fix/layout-list。使用 git switch main、git pull --ff-only 和 git switch -c 分支名。
 3. 小步提交。先执行 git status --short，再按路径 git add。逐项复核 git diff --cached 和 git diff --cached --check。遵守 [AGENTS.md](AGENTS.md) 的数据与科学质量要求。
-4. 运行离线测试，记录通过、跳过和未覆盖范围。取得推送权限后只推送自己的功能分支，提交 PR 到 main。截图和日志先脱敏。
-5. 建议维护者在 GitHub 启用 main 分支保护，要求至少一名其他开发者审核、offline 检查通过，禁止强推和删除。涉及医学判断、数据迁移或费用的变更由负责人复核。合并后同步 main。
+4. 运行离线测试，记录通过、跳过和未覆盖范围。推送功能分支到自己的 Fork，再向 Tongtong6668/SciWeaver 的 main 发起 PR。截图和日志先脱敏。
+5. main 已启用分支保护，常规合并要求至少一名其他开发者审核、offline 检查通过，禁止强推和删除。涉及医学判断、数据迁移或费用的变更由负责人复核。合并后同步 main。
 
 ## 自动检查与异常处理
 

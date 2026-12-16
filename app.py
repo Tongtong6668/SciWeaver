@@ -1562,6 +1562,7 @@ def main() -> None:
                 "知识库与风格库",
                 "模型与 API 设置",
                 "历史稿件",
+                "医学期刊编校",
             ],
             label_visibility="collapsed",
             key="nav",
@@ -1601,6 +1602,11 @@ def main() -> None:
         page_writer()
     elif nav == "微信公众号排版":
         page_layout()
+    elif nav == "医学期刊编校":
+        from sciweaver.ui.proofreading import render_proofreading
+
+        page_header("医学期刊编校", "编辑加工前快速筛查，按补正、核改、确认三类分流。")
+        render_proofreading()
     elif nav == "知识库与风格库":
         page_knowledge()
     elif nav == "模型与 API 设置":

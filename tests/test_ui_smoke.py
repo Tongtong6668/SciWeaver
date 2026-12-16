@@ -44,7 +44,7 @@ def test_app_runs_without_exception():
 
 def test_four_pages_render():
     app = _run()
-    # 导航是一个 radio 控件，五个页面是它的五个选项
+    # 导航是一个 radio 控件，工作区各页面按顺序列出
     assert len(app.radio) == 1
     options = [str(o) for o in app.radio(key="nav").options]
     assert options == [
@@ -53,6 +53,7 @@ def test_four_pages_render():
         "知识库与风格库",
         "模型与 API 设置",
         "历史稿件",
+        "医学期刊编校",
     ]
 
 
