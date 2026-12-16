@@ -1,0 +1,41 @@
+name: SciWeaver CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.15.0"
+      - uses: actions/checkout@v4
+        with:
+          repository: doocs/md
+          ref: 29239cdbe9e41e564288b5091e372a51af0c0d00
+          path: .vendor/doocs-md
+          persist-credentials: false
+      - name: Install preview dependencies
+        working-directory: .vendor/doocs-md
+        run: npx --yes pnpm@12.29.0 install --frozen-lockfile --ignore-scripts --filter "@md/core..." --filter "@md/shared..." --filter "@md/mcp-server..."
+      - name: Run offline tests
+        run: python scripts/test_offline.py

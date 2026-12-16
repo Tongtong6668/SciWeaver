@@ -1,0 +1,79 @@
+# ---- 环境与密钥 -------------------------------------------------------------
+.env
+.env.*
+*.env
+!/.env.example
+
+# ---- Python -----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+ENV/
+
+# ---- 测试与缓存 -------------------------------------------------------------
+.pytest_cache/
+.cache/
+.coverage
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ---- 运行数据 ---------------------------------------------------------------
+data/
+*.db
+*.db-wal
+*.db-shm
+exports/
+uploads/
+logs/
+
+# 私有备份、会话和审阅材料只保留在本机
+backups/
+.workbuddy/
+.codex/
+*.sqlite*
+*.db-*
+*.sql
+*.sql.gz
+*.log
+*.bundle
+*.pem
+*.key
+*.p12
+*.pfx
+*.zip
+/SciWeaver_*Archive*
+/SciWeaver_Review_*
+/docs/R4_DEVELOPMENT_REPORT.md
+/docs/R4_1_DEVELOPMENT_REPORT.md
+
+# ---- 编辑器与系统 -----------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ---- Streamlit --------------------------------------------------------------
+.streamlit/secrets.toml
+
+# ---- 第三方开源项目（不入库）------------------------------------------------
+# .vendor/ 存放克隆下来的第三方项目源码与独立虚拟环境。
+# 它们的版本 / commit / 许可 / 使用方式记录在 docs/THIRD_PARTY.md。
+# 按项目约定：不把第三方源码、依赖或整个 Git 历史并入本仓库。
+.vendor/
+
+# ---- 官方编辑器集成产生的临时文件 -------------------------------------------
+# 稿件托管服务会把当前稿件写到这里，供 doocs/md 官方 Web 版抓取。
+static/
+data/exports/web_editor/
