@@ -41,7 +41,7 @@ def test_publication_roles_and_text():
     ]
     clean = re.sub(r"# |\*\*|</?sup>|\s", "", TEXT)
     assert re.sub(r"\s", "", doc.get_text()) == clean
-    assert "line-height:2" in doc.section["style"]
+    assert "line-height:1.95" in doc.section["style"] and "font-size:17px" in doc.section["style"]
     assert "手机扫码阅读" not in doc.get_text()
     assert "请输入作者" not in paper.document()
     assert "请输入作者" in paper.document("论文推荐｜标题", editor=True)
@@ -58,11 +58,13 @@ def test_credits_and_qr():
     doc = parse(article.body)
     assert len(doc.select("img")) == 1
     assert doc.img["src"].startswith("data:image/png;base64,")
-    assert "145px" in doc.img["style"]
-    assert len([tag for tag in doc.select("section") if "border-top:" in tag["style"]]) == 2
+    assert "width:166px" in doc.img["style"]
+    assert len([tag for tag in doc.select("section") if "border-top:" in tag["style"]]) == 3
     assert doc.get_text().endswith("手机扫码阅读")
     for line in credits.splitlines():
-        assert "text-align:center" in doc.find("p", string=line)["style"]
+        entry = doc.find("p", string=line)
+        assert "text-align:center" in entry.find_parent(class_="closing")["style"]
+        assert "text-align:left" in entry["style"] and "font-size:15px" in entry["style"]
     assert publication.has_credits(TEXT + credits)
     assert publication.render(TEXT + credits, credits=credits).body.count("复审｜甲") == 1
 

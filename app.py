@@ -799,7 +799,8 @@ def page_layout() -> None:
         with st.container(horizontal=True, vertical_alignment="center"):
             st.markdown('<div class="sw-sec">原始稿件</div>', unsafe_allow_html=True)
             st.button("载入示例稿", key="layout_sample", icon=":material/article:", type="tertiary",
-                      on_click=ws.request_copy, args=(ws.LAYOUT, SAMPLE_ARTICLE, "示例稿"))
+                      on_click=ws.request_copy, args=(ws.LAYOUT, publication.SAMPLE if brand_key == publication.KEY
+                                                      else SAMPLE_ARTICLE, "示例稿"))
         version = st.session_state.get("layout_version", 0)
         widget = f"layout_input_{version}"
         markdown_text = st.text_area(
@@ -1460,6 +1461,11 @@ def _fmt_time(ts: float) -> str:
 
 
 def main() -> None:
+    if "--publication-final" in sys.argv and "nav" not in st.session_state:
+        from sciweaver.rendering.publication import KEY
+
+        st.session_state["nav"] = ws.LAYOUT
+        st.session_state["layout_style"] = KEY
     sidebar_brand()
     settings = get_settings()
     # 进程启动即做一次孤儿任务恢复：上次没跑完、执行器已消失的任务标成"运行中断"
