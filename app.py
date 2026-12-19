@@ -864,11 +864,13 @@ def page_layout() -> None:
         if uploaded is not None:
             result = ingest_file(uploaded.name, uploaded.getvalue())
             if result.ok:
-                st.text_area(
-                    "已导入内容（可继续编辑）", value=result.markdown, height=180, key="imported"
+                from hashlib import sha256
+                import_key = "imported_" + sha256(result.markdown.encode()).hexdigest()
+                imported_text = st.text_area(
+                    "已导入内容（可继续编辑）", value=result.markdown, height=180, key=import_key
                 )
                 if st.button("使用导入的内容"):
-                    set_layout_draft(result.markdown)
+                    set_layout_draft(imported_text)
                     st.rerun()
             else:
                 st.error(result.note)
@@ -889,12 +891,21 @@ def page_layout() -> None:
     with col_design:
         st.markdown('<div class="sw-sec">排版主题</div>', unsafe_allow_html=True)
 
+        from sciweaver.rendering import publication
+
         brand_key = st.selectbox(
-            "卫途品牌视觉",
-            options=BRAND_THEME_ORDER,
-            format_func=lambda v: get_brand_theme(v).label,
+            "样式预设",
+            options=[*BRAND_THEME_ORDER, publication.KEY],
+            format_func=lambda v: publication.LABEL if v == publication.KEY else get_brand_theme(v).label,
             index=BRAND_THEME_ORDER.index("weitu"),
+            key="layout_style",
         )
+        if brand_key == publication.KEY:
+            from sciweaver.ui.publication import render_publication
+
+            render_publication(markdown_text, col_design, col_preview, embed_preview)
+            return
+
         theme_obj = get_brand_theme(brand_key)
         st.caption(theme_obj.description)
 
@@ -1029,7 +1040,7 @@ def page_layout() -> None:
             st.error(f"官方渲染失败：{result.error}")
             return
         if result.fallback:
-            st.warning(f"官方管线不可用，已回退自研引擎（{result.error}）。")
+            st.warning("官方排版未完成，当前使用本地备用样式。导出前请核对主题和正文。")
 
         preview_html = preview_rendered_html(result.html)
         embed_preview(preview_html, height=820)
