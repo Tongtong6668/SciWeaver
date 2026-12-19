@@ -22,13 +22,18 @@ _MODES = ("智能体 1 · 科普创作", "智能体 2 · 公众号排版", "智�
 _LIMIT = 30000
 
 
+def _clear_probe():
+    st.session_state.pop("_probe_result", None)
+
+
 def _reset_credentials():
+    _clear_probe()
     for field in ("visitor_key", "visitor_model"):
         st.session_state.pop(field, None)
 
 
 @contextmanager
-def current_client():
+def current_client(*, probe=False):
     state = st.session_state
     key = state.get("visitor_key", "").strip()
     if not key:
@@ -43,9 +48,26 @@ def current_client():
             yield client
         finally:
             client.close()
-            state["_last_count"] = client.request_count
+            if not probe:
+                state["_last_count"] = client.request_count
     finally:
         _CAPACITY.release()
+
+
+def _connection_test():
+    st.caption("测试会向所选模型发送一次固定短消息，可能产生少量费用，不发送稿件。")
+    if st.button("测试连接", key="visitor_test", width="stretch"):
+        _clear_probe()
+        try:
+            with current_client(probe=True) as client:
+                with st.spinner("正在验证密钥和模型…"):
+                    client.test_connection()
+            st.session_state["_probe_result"] = (True, "连接成功，所选模型已返回有效响应。")
+        except LLMError as exc:
+            st.session_state["_probe_result"] = (False, str(exc))
+    result = st.session_state.get("_probe_result")
+    if result:
+        (st.success if result[0] else st.error)(result[1])
 
 
 def _sidebar():
@@ -55,12 +77,14 @@ def _sidebar():
         provider = st.selectbox("模型服务商", tuple(PROVIDERS), key="visitor_provider",
                                 on_change=_reset_credentials)
         endpoint, default = PROVIDERS[provider]
-        st.text_input("模型 ID", key="visitor_model", placeholder=default, max_chars=128)
+        st.text_input("模型 ID", key="visitor_model", placeholder=default, max_chars=128,
+                      on_change=_clear_probe)
         st.text_input("你的 API Key", type="password", key="visitor_key",
-                      max_chars=512, autocomplete="off")
+                      max_chars=512, autocomplete="off", on_change=_clear_probe)
         st.caption(f"留空模型 ID 时使用 {default}。请求发往 {endpoint}。")
         st.caption("密钥经本站服务器转发至所选服务商，只保留在本次会话。"
                    "模型费用由你的账号承担。请使用有限额的密钥，并先将稿件脱敏。")
+        _connection_test()
         if "_last_count" in st.session_state:
             st.caption(f"上次任务发起了 {st.session_state['_last_count']} 次模型请求。")
         st.button("清除密钥", on_click=_reset_credentials, width="stretch")
@@ -137,7 +161,7 @@ def _save_edit():
 def workspace(*, admin=""):
     _sidebar()
     st.title("科学写作工作台")
-    st.caption("编校初筛和本地排版无需密钥。点击 AI 功能时才会发起模型请求。")
+    st.caption("编校初筛和本地排版无需密钥。仅测试连接或使用 AI 功能时才会向服务商发送请求。")
     mode = st.radio("切换智能体", _MODES, horizontal=True, key="visitor_mode",
                     label_visibility="collapsed")
     st.divider()

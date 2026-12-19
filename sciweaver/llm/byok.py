@@ -57,6 +57,13 @@ class _VisitorClient:
     def think(
         self, messages: Sequence[Message], *, temperature: float | None = None
     ) -> str:
+        return self._request(messages, temperature=temperature)
+
+    def test_connection(self) -> None:
+        """只发固定探测消息，不接收用户正文，不暴露模型回复。"""
+        self._request([{"role": "user", "content": "Reply only OK."}], probe=True)
+
+    def _request(self, messages, *, temperature=None, probe=False) -> str:
         with self._lock:
             if not self._key:
                 raise LLMError("本次任务已结束，请重新提供 API Key。")
@@ -68,7 +75,7 @@ class _VisitorClient:
         payload: dict[str, Any] = {
             "model": self.model_id,
             "messages": list(messages),
-            "max_tokens": 4096,
+            "max_tokens": 16 if probe else 4096,
         }
         if self._provider == "DeepSeek":
             payload["thinking"] = {"type": "disabled"}
@@ -85,7 +92,7 @@ class _VisitorClient:
                     headers={"Authorization": f"Bearer {key}"},
                     json=payload,
                     allow_redirects=False,
-                    timeout=(10, 120),
+                    timeout=(5, 15) if probe else (10, 120),
                     stream=True,
                 ) as response:
                     if response.status_code == 200:
@@ -98,10 +105,18 @@ class _VisitorClient:
                         if isinstance(content, str) and content.strip() and key not in content:
                             return content.strip()
                         error = "模型返回了无效内容，请检查模型设置。"
+                    elif probe and response.status_code in (400, 404, 422):
+                        error = "模型或请求参数不受支持，请检查模型 ID 和接口兼容性。"
+                    elif probe and response.status_code == 402:
+                        error = "服务商提示余额不足，请检查账户余额。"
+                    elif probe and response.status_code >= 500:
+                        error = "服务商暂时不可用，请稍后再试。"
                     elif response.status_code in (401, 403):
                         error = "模型服务拒绝访问，请检查 API Key 和模型权限。"
                     elif response.status_code == 429:
                         error = "模型服务请求受限，请检查额度或稍后再试。"
+        except requests.Timeout:
+            error = "连接超时，请稍后再试。"
         except Exception:
             # 请求异常可能附带鉴权头、原文或服务商响应，不传递异常链。
             pass
