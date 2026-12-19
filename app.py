@@ -509,7 +509,10 @@ def page_writer() -> None:
             f"{positioning}\n{style_text}" if style_text else positioning
         )
 
-        active_now = bool(manager.has_active_task())
+        # 按钮与进度共用同一份任务快照，避免任务在两次查询间完成后按钮仍被禁用。
+        # 提交时任务管理器还会在锁内复查数据库。
+        current = manager.current_run()
+        active = bool(current and is_active(str(current.get("status") or "")))
         if TaskModels(settings, store).demo:
             st.caption("演示模式仍会联网检索。写作和审核只使用占位文本。")
         else:
@@ -518,13 +521,13 @@ def page_writer() -> None:
             "开始研究并创作",
             type="primary",
             width="stretch",
-            disabled=(not topic.strip()) or active_now,
+            disabled=(not topic.strip()) or active,
         )
-        if active_now:
+        if active:
             st.caption("已有任务正在执行；请等待完成，或在右侧取消后再开始新任务。")
 
     saved_runs = store.resumable_runs()
-    if saved_runs and not active_now:
+    if saved_runs and not active:
         with st.expander("从已保存的研究继续 · 跳过检索", expanded=True):
             saved = st.selectbox("未完成的研究", saved_runs,
                                  format_func=lambda r: f"{r['topic']} · {r['hits']} 条 · {r['id']}")
@@ -557,9 +560,6 @@ def page_writer() -> None:
     submit_error = st.session_state.pop("task_submit_error", "")
     if submit_error:
         st.warning(submit_error)
-
-    current = manager.current_run()
-    active = bool(current and is_active(str(current.get("status") or "")))
 
     with right.container(border=True, key="writer_progress"):
         st.markdown('<div class="sw-sec">创作进度</div>', unsafe_allow_html=True)

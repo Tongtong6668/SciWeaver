@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import time
+from threading import Event
 from pathlib import Path
 
 import pytest
@@ -186,14 +187,37 @@ def test_draft_auto_saved_to_history(isolated):
     assert "待人工审核" in " ".join(e.label for e in app.expander)
 
 
-def test_start_button_disabled_while_task_running(isolated):
+def test_start_button_disabled_while_task_running(isolated, monkeypatch):
     """任务运行中不允许重复提交。"""
-    app = _run_app()
-    _submit(app, "苯")
+    # 页面切换有时比整个模拟任务还慢。只在此测试中固定任务的运行窗口。
+    started, release = Event(), Event()
+    original = SlowFakePipeline.run
 
-    app.radio(key="nav").set_value("微信公众号排版").run()
-    app.radio(key="nav").set_value("科普文章创作").run()
-    buttons = [b for b in app.button if "开始研究" in str(b.label)]
-    assert buttons and buttons[0].disabled is True
+    def gated_run(self, *args, **kwargs):
+        started.set()
+        if not release.wait(timeout=60):
+            raise TimeoutError("测试未释放模拟任务")
+        return original(self, *args, **kwargs)
+
+    monkeypatch.setattr(SlowFakePipeline, "run", gated_run)
+    try:
+        app = _run_app()
+        _submit(app, "苯")
+        assert started.wait(timeout=10)
+
+        app.radio(key="nav").set_value("微信公众号排版").run()
+        app.radio(key="nav").set_value("科普文章创作").run()
+        buttons = [b for b in app.button if "开始研究" in str(b.label)]
+        assert not app.exception
+        assert buttons and buttons[0].disabled is True
+    finally:
+        release.set()
 
     assert _wait_status(isolated) == "done"
+    app.run()
+    assert not app.exception
+    assert not next(b for b in app.button if "开始研究" in str(b.label)).disabled
+    assert app.button(key="writer_proof") and app.button(key="writer_layout")
+    app.button(key="writer_proof").click().run()
+    assert not app.exception
+    assert "R21 界面测试正文" in app.text_area(key="proof_text").value
