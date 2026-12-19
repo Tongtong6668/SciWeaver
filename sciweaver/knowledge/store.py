@@ -275,10 +275,8 @@ class Store(ModelStore, EditorialStore):
             return default
         return meta.get(key, default)
 
-    def list_drafts(
-        self, *, agent: Optional[str] = None, keyword: str = "", limit: int = 100
-    ) -> List[Draft]:
-        sql = "SELECT * FROM drafts"
+    @staticmethod
+    def _draft_filter(agent, keyword, archived):
         clauses: List[str] = []
         params: List[Any] = []
         if agent:
@@ -288,10 +286,21 @@ class Store(ModelStore, EditorialStore):
             clauses.append("(title LIKE ? OR topic LIKE ? OR content_md LIKE ?)")
             like = f"%{keyword}%"
             params.extend([like, like, like])
-        if clauses:
-            sql += " WHERE " + " AND ".join(clauses)
-        sql += " ORDER BY updated_at DESC LIMIT ?"
-        params.append(limit)
+        if archived is not None:
+            clauses.append("status = 'archived'" if archived else "COALESCE(status, '') <> 'archived'")
+        return (" WHERE " + " AND ".join(clauses) if clauses else ""), params
+
+    def count_drafts(self, *, agent=None, keyword="", archived=None) -> int:
+        where, params = self._draft_filter(agent, keyword, archived)
+        return self._conn.execute("SELECT COUNT(*) FROM drafts" + where, params).fetchone()[0]
+
+    def list_drafts(
+        self, *, agent: Optional[str] = None, keyword: str = "", limit: int = 100,
+        offset: int = 0, archived: Optional[bool] = None,
+    ) -> List[Draft]:
+        where, params = self._draft_filter(agent, keyword, archived)
+        sql = "SELECT * FROM drafts" + where + " ORDER BY updated_at DESC, id DESC LIMIT ? OFFSET ?"
+        params.extend((limit, offset))
         rows = self._conn.execute(sql, params).fetchall()
         return [self._row_to_draft(r) for r in rows]
 

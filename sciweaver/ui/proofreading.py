@@ -9,34 +9,43 @@ from sciweaver.agents.proofreader import LABELS, MANUAL, ProofreadingAgent, Revi
 from sciweaver.agents.ai_proofreader import FOCI, SecondRead, current_target, review, split_batches
 from sciweaver.ingest import ingest_file
 from sciweaver.llm.runtime import TaskModels
-
+from sciweaver.ui import workspace as ws
 
 def _heading(number, title, note):
     st.markdown(f'<div class="sw-step"><b>{number}</b><strong>{title}</strong>'
                 f'<small>{note}</small></div>', unsafe_allow_html=True)
 
 
-def _clear():
-    for key in list(st.session_state):
-        if key.startswith(("proof_", "_proof_")):
-            st.session_state.pop(key, None)
+def _drop_upload():
+    st.session_state.pop("_proof_upload_text", None)
+
+
+def _toggle_checked(ident):
+    checked = st.session_state.setdefault("_proof_checked", set())
+    checked.symmetric_difference_update({ident})
 
 
 def _manuscript():
     _heading("01", "稿件", "仅在本次会话使用")
     mode = st.segmented_control("稿件来源", ["粘贴文本", "上传文件"], default="粘贴文本",
-                                label_visibility="collapsed", selection_mode="single", key="proof_source")
+                                label_visibility="collapsed", selection_mode="single",
+                                key="proof_source", on_change=_drop_upload)
     text, word = "", None
     if mode == "上传文件":
-        file = st.file_uploader("选择稿件", type=["docx", "md", "markdown", "txt"], key="proof_file")
+        file = st.file_uploader("选择稿件", type=["docx", "md", "markdown", "txt"],
+                                key="proof_file", on_change=_drop_upload)
         if file:
             doc = ingest_file(file.name, file.getvalue())
             if not doc.ok:
                 st.error(doc.note)
             else:
                 text = doc.markdown
+                st.session_state["_proof_upload_text"] = text
                 if doc.source_type == "docx":
                     word = file.getvalue()
+        elif st.session_state.get("_proof_upload_text"):
+            text = st.session_state["_proof_upload_text"]
+            st.caption("当前保留的是上传稿件的提取文本。如需核对 Word 格式，请重新选择原文件。")
     elif mode == "粘贴文本":
         text = st.text_area("稿件全文", height=288, key="proof_text", label_visibility="collapsed",
                             placeholder="粘贴标题、摘要、关键词、正文和编号参考文献。")
@@ -44,7 +53,7 @@ def _manuscript():
         st.caption("请选择稿件来源。")
     a, b = st.columns([3, 1], vertical_alignment="center")
     a.caption(f"{len(text):,} 字符　·　{len(text.splitlines()):,} 行　·　保留原稿")
-    b.button("清空", on_click=_clear, key="proof_clear", width="stretch")
+    b.button("清空", on_click=ws.clear_proof, key="proof_clear", width="stretch")
     if text:
         with st.expander("查看全文与行号"):
             st.code(text, language=None, line_numbers=True, wrap_lines=True, height=280)
@@ -75,6 +84,7 @@ def _second(models, local, text, stamp):
     if target is None:
         st.caption("当前没有可用的校稿模型。请在「模型与 API 设置 → 任务路由」配置医学期刊编校，"
                    "并确认未强制开启演示模式。本地初筛仍可使用。")
+        st.button("前往模型设置", on_click=ws.navigate, args=(ws.MODELS,), key="proof_models")
         return
     st.markdown('<div class="sw-target"><b>' + escape(target.model) + '</b><span>接收地址　' +
                 escape(target.origin) + '</span></div>', unsafe_allow_html=True)
@@ -137,6 +147,15 @@ def _results(report, ai, store):
         rows.extend(("AI", f) for f in ai.findings)
     st.divider()
     _heading("04", "编校报告", "原稿保留 · 逐条核实")
+    checked = st.session_state.setdefault("_proof_checked", set())
+    indexed = [(ws.fingerprint(repr((i, src, f.grade, f.line, f.item, f.excerpt, f.action))), src, f)
+               for i, (src, f) in enumerate(rows)]
+    checked.intersection_update(k for k, _, _ in indexed)
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.caption(f"已核对 {len(checked)} / {len(rows)} 条　·　标记仅供本次会话跟进，报告保留全部问题。")
+        st.download_button("下载完整编校报告（TXT）", (report.export() + "\n\n" +
+                           (ai.export() if ai else "AI 复核未运行")).encode("utf-8-sig"),
+                           "医学期刊编校报告.txt", "text/plain", on_click="ignore", key="proof_download")
     if report.paused:
         st.error("前置核验发现风险，已暂停。未扫描正文格式，也未发送稿件。")
     elif any(f.grade == "A" for _, f in rows):
@@ -160,16 +179,19 @@ def _results(report, ai, store):
     grade = c1.selectbox("问题级别", ["全部", *LABELS], key="proof_grade")
     source = c2.selectbox("来源", ["全部", "本地", "AI"] if ai else ["全部", "本地"], key="proof_origin")
     query = c3.text_input("查找问题", placeholder="输入术语、原文或建议", key="proof_query").strip().casefold()
-    selected = [(origin, f) for origin, f in rows if grade in ("全部", f.grade) and source in ("全部", origin)
+    pending_only = st.checkbox("只看未核对", key="proof_pending_only")
+    selected = [(key, src, f) for key, src, f in indexed
+                if grade in ("全部", f.grade) and source in ("全部", src)
+                and (not pending_only or key not in checked)
                 and query in " ".join((f.item, f.excerpt, f.action)).casefold()]
     if not selected:
         st.caption("当前条件下没有问题记录。请核对筛选条件及人工复核清单。")
     for g, title in LABELS.items():
-        group = [(o, f) for o, f in selected if f.grade == g]
+        group = [(key, src, f) for key, src, f in selected if f.grade == g]
         if not group:
             continue
         with st.expander(f"{g} · {title}（{len(group)}）", expanded=True):
-            for origin, f in sorted(group, key=lambda x: x[1].line or 0):
+            for ident, origin, f in sorted(group, key=lambda x: x[2].line or 0):
                 where = f"第 {f.line} 行" if f.line else "全文 / 原件"
                 st.markdown(f'<div class="sw-issue"><b>{origin}</b><strong>{escape(f.item)}</strong>'
                             f'<small>{where}</small></div>', unsafe_allow_html=True)
@@ -179,25 +201,27 @@ def _results(report, ai, store):
                     st.write(f.action)
                 else:
                     st.text(f.action)
+                st.button("撤销核对" if ident in checked else "标为已核对", type="tertiary",
+                          icon=":material/check_circle:" if ident in checked else ":material/circle:",
+                          key="proof_mark_" + ident, on_click=_toggle_checked, args=(ident,))
     if not report.paused:
         with st.expander("原件复核清单"):
             for item in MANUAL:
                 st.write("• " + item)
     st.caption("报告包含稿件摘录。请在本地妥善保存。初筛与 AI 建议均须由编辑复核。")
-    st.download_button("下载完整编校报告（TXT）", (report.export() + "\n\n" +
-                       (ai.export() if ai else "AI 复核未运行")).encode("utf-8-sig"),
-                       "医学期刊编校报告.txt", "text/plain", on_click="ignore", key="proof_download")
 
 
 def render_proofreading(settings, store):
-    left, right = st.columns([1.35, 1], gap="medium")
+    ws.origin(ws.PROOF)
+    left, right = st.container(key="proof_row").columns([1.35, 1], gap="medium")
     with left.container(border=True, key="proof_paper"):
         text, word = _manuscript()
     with right.container(border=True, key="proof_checks"):
         ctx, run = _checks()
     stamp = sha256(repr((text, ctx, sha256(word or b"").hexdigest())).encode()).hexdigest()
     if stamp != st.session_state.get("_proof_stamp"):
-        for name in ("_proof_local", "_proof_ai", "_proof_signature", "_proof_nonce"):
+        for name in ("_proof_local", "_proof_ai", "_proof_signature", "_proof_nonce", "_proof_checked",
+                     "proof_grade", "proof_origin", "proof_query", "proof_pending_only"):
             st.session_state.pop(name, None)
         st.session_state["_proof_stamp"] = stamp
     if run:
@@ -206,6 +230,14 @@ def render_proofreading(settings, store):
         else:
             st.session_state["_proof_local"] = ProofreadingAgent().run(text, ctx, word=word)
     local = st.session_state.get("_proof_local")
+    with left:
+        with st.container(horizontal=True):
+            st.button("复制原文去排版", icon=":material/view_quilt:", key="proof_to_layout",
+                      disabled=not text.strip() or bool(local and local.paused),
+                      on_click=ws.request_copy, args=(ws.LAYOUT, text, "编校页", ws.source_status(ws.PROOF),
+                                                      "", "proof_text" if st.session_state.get("proof_source")
+                                                      == "粘贴文本" else None))
+            st.caption("只转入原文，不自动应用建议。")
     with st.container(border=True, key="proof_model"):
         _second(TaskModels(settings, store, agent="proofreader"), local, text, stamp)
     if local:

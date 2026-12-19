@@ -19,6 +19,7 @@ from typing import Any, Dict, List
 
 import streamlit as st
 
+from sciweaver.ui import workspace as ws
 from sciweaver.llm import secrets
 from sciweaver.llm.endpoints import validate_endpoint, is_loopback_http
 from sciweaver.llm.connection_test import list_models, probe_connection
@@ -88,6 +89,15 @@ def render_model_settings(store) -> None:
 
     factory = ModelFactory(store)
     configs = store.list_model_configs()
+
+    tested = sum(bool(c.last_test_at and c.last_test_ok) for c in configs)
+    routes = store.get_routes()
+    assigned = sum(bool(routes.get(task)) for task in ROUTABLE_TASKS)
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.caption(f"已保存 {len(configs)} 个模型　·　最近测试成功 {tested} 个　·　"
+                   f"已指定模型的任务 {assigned}/{len(ROUTABLE_TASKS)}")
+        for page, label in ((ws.WRITER, "创作"), (ws.LAYOUT, "排版"), (ws.PROOF, "编校")):
+            st.button(label, key="settings_" + page, on_click=ws.navigate, args=(page,), type="tertiary")
 
     tab_configs, tab_routes, tab_usage, tab_help = st.tabs(
         ["模型配置", "任务路由", "用量与成本", "说明"]
