@@ -88,6 +88,7 @@ TASK_POLISH = "polish"
 TASK_LAYOUT = "layout"
 TASK_VISUAL_REVIEW = "visual_review"
 TASK_EDIT_FEEDBACK = "edit_feedback"
+TASK_PROOFREADING = "proofreading"
 
 TASK_LABELS: Dict[str, str] = {
     TASK_RESEARCH_PLAN: "研究规划",
@@ -99,6 +100,7 @@ TASK_LABELS: Dict[str, str] = {
     TASK_LAYOUT: "公众号语义排版",
     TASK_VISUAL_REVIEW: "视觉截图审核",
     TASK_EDIT_FEEDBACK: "人工修改反馈归纳",
+    TASK_PROOFREADING: "医学期刊编校",
 }
 
 #: 默认推荐路由（童哥任务书第六节）
@@ -112,6 +114,7 @@ DEFAULT_ROUTE_SUGGESTION: Dict[str, str] = {
     TASK_LAYOUT: "deepseek-flash",
     TASK_VISUAL_REVIEW: "deepseek-flash",
     TASK_EDIT_FEEDBACK: "deepseek-flash",
+    TASK_PROOFREADING: "deepseek-v4-pro",
 }
 
 

@@ -1,14 +1,4 @@
-"""SciWeaver · Streamlit 入口。
-
-四个页面：
-
-1. 科普文章创作   —— Agent 1
-2. 微信公众号排版 —— Agent 2
-3. 知识库与风格库
-4. 历史稿件
-
-界面基调：专业科学杂志风。白底、浅灰分区、低饱和深绿主色，强调留白与阅读体验。
-"""
+"""SciWeaver · 科普创作、微信排版与医学期刊编校。"""
 
 from __future__ import annotations
 
@@ -65,7 +55,7 @@ from sciweaver.rendering.brand_themes import (
 )
 
 st.set_page_config(
-    page_title="SciWeaver · 科普创作与公众号排版",
+    page_title="SciWeaver · 医学编辑工作台",
     page_icon=str(ROOT / "assets" / "favicon.svg"),
     layout="wide",
     initial_sidebar_state="expanded",
@@ -94,65 +84,36 @@ _STAGE_LABELS = {
     "error": "中断",
 }
 
-CSS = f"""
-<style>
-  .stApp {{ background:#FFFFFF; }}
-  html, body, [class*="css"] {{ font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",
-      "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; }}
-  .block-container {{ padding-top:2.2rem; padding-bottom:4rem; max-width:1180px; }}
+_SW_AGENTS = {"科普文章创作": 1, "微信公众号排版": 2, "医学期刊编校": 3}
+_SW_NAV = ("科普文章创作", "微信公众号排版", "知识库与风格库", "模型与 API 设置", "历史稿件", "医学期刊编校")
 
-  /* 侧栏 */
-  [data-testid="stSidebar"] {{ background:{PAPER}; border-right:1px solid {HAIRLINE}; }}
-  [data-testid="stSidebar"] .block-container {{ padding-top:1.6rem; }}
 
-  /* 品牌 */
-  .sw-brand {{ display:flex; align-items:center; gap:10px; margin-bottom:4px; }}
-  .sw-brand svg {{ width:26px; height:26px; }}
-  .sw-brand-name {{ font-size:1.06rem; font-weight:700; letter-spacing:.02em; color:{INK}; }}
-  .sw-brand-sub {{ font-size:.74rem; color:{MUTED}; letter-spacing:.14em; text-transform:uppercase; }}
+def _stylesheet():
+    from urllib.parse import quote
 
-  /* 页头 */
-  .sw-page-head {{ border-bottom:1px solid {HAIRLINE}; padding-bottom:.9rem; margin-bottom:1.5rem; }}
-  .sw-page-title {{ font-size:1.52rem; font-weight:700; color:{INK}; letter-spacing:.01em; }}
-  .sw-page-desc {{ font-size:.86rem; color:{MUTED}; margin-top:.28rem; line-height:1.7; }}
+    icons = [
+        "M15 5l4 4M4 20l5-1L21 7l-4-4L5 15zM14 20h7",
+        "M4 4h16v16H4zM4 10h16M10 10v10",
+        "M3 4q5-1 9 2 4-3 9-2v15q-5-1-9 2-4-3-9-2zM12 6v15",
+        "M3 6h4m4 0h10M3 18h10m4 0h4M3 12h11m4 0h3M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+        "M3 5v5h5M3.4 10A9 9 0 1 1 5 18M12 7v5l4 2",
+        "M13 21H5V3h10l4 4v5M9 9h5M9 13h3M14 17l2 2 5-6",
+    ]
+    css = (ROOT / "assets/desk.css").read_text(encoding="utf-8")
+    for i, path in enumerate(icons, 1):
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+               f'stroke="black" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="{path}"/></svg>')
+        css += (f'.st-key-nav [role=radiogroup] label:nth-of-type({i})'
+                + '{--icon:url("data:image/svg+xml,' + quote(svg) + '")}')
+    for page, number in _SW_AGENTS.items():
+        position = _SW_NAV.index(page) + 1
+        selector = f'.st-key-nav [role=radiogroup] label:nth-of-type({position})'
+        css += selector + ' {--sw-agent-label: "智能体 ' + str(number) + '";}'
+        css += selector + '::after {content:var(--sw-agent-label);}'
+    return "<style>" + css + "</style>"
 
-  /* 徽标 */
-  .sw-badge {{ display:inline-flex; align-items:center; gap:6px; font-size:.72rem;
-      padding:.18rem .58rem; border-radius:2px; border:1px solid {HAIRLINE};
-      color:{MUTED}; background:#FFFFFF; letter-spacing:.02em; }}
-  .sw-badge-live {{ border-color:{PRIMARY}; color:{PRIMARY}; background:#F2F7F5; }}
-  .sw-badge-demo {{ border-color:#C9A227; color:#8A6D11; background:#FCF8EC; }}
-  .sw-dot {{ width:6px; height:6px; border-radius:50%; background:currentColor; display:inline-block; }}
 
-  /* 分区标题 */
-  .sw-sec {{ font-size:.78rem; font-weight:600; letter-spacing:.12em; color:{MUTED};
-      text-transform:uppercase; margin:.2rem 0 .5rem 0; }}
-
-  /* 指标卡 */
-  .sw-metric {{ border:1px solid {HAIRLINE}; border-radius:3px; padding:.72rem .85rem;
-      background:#FFFFFF; }}
-  .sw-metric-k {{ font-size:.7rem; color:{MUTED}; letter-spacing:.06em; }}
-  .sw-metric-v {{ font-size:1.22rem; font-weight:700; color:{INK}; margin-top:.16rem; }}
-  .sw-metric-n {{ font-size:.7rem; color:{MUTED}; margin-top:.14rem; }}
-
-  /* 状态标签 */
-  .sw-status {{ display:inline-block; font-size:.7rem; padding:.1rem .44rem; border-radius:2px;
-      border:1px solid {HAIRLINE}; color:{MUTED}; }}
-  .sw-status-run {{ border-color:{PRIMARY}; color:{PRIMARY}; background:#F2F7F5; }}
-  .sw-status-wait {{ border-color:#C9A227; color:#8A6D11; background:#FCF8EC; }}
-
-  /* 表格美化 */
-  [data-testid="stDataFrame"] {{ border:1px solid {HAIRLINE}; border-radius:3px; }}
-  .stButton > button {{ border-radius:3px; border:1px solid {HAIRLINE}; color:{INK};
-      background:#FFFFFF; font-size:.86rem; }}
-  .stButton > button:hover {{ border-color:{PRIMARY}; color:{PRIMARY}; background:#F7FAF9; }}
-  .stButton > button[kind="primary"] {{ background:{PRIMARY}; color:#FFFFFF; border-color:{PRIMARY}; }}
-  .stButton > button[kind="primary"]:hover {{ background:#26493F; color:#FFFFFF; }}
-  hr {{ border-color:{HAIRLINE}; }}
-  details {{ border-color:{HAIRLINE}; }}
-</style>
-"""
-
+CSS = _stylesheet()
 st.markdown(CSS, unsafe_allow_html=True)
 
 
@@ -214,22 +175,14 @@ def get_store() -> Store:
 
 
 def sidebar_brand() -> None:
+    import base64
+
+    logo = base64.b64encode((ROOT / "assets/favicon.svg").read_bytes()).decode("ascii")
     with st.sidebar:
-        st.markdown(
-            f"""
-            <div class="sw-brand">
-              <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="{PRIMARY}"/>
-              <path d="M18 44 L32 16 L46 44" fill="none" stroke="#fff" stroke-width="4.5"
-              stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M24 34 H40" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>
-              <div>
-                <div class="sw-brand-name">SciWeaver</div>
-                <div class="sw-brand-sub">Science · Weaving</div>
-              </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.markdown(f'<div class="sw-brand"><img alt="" src="data:image/svg+xml;base64,{logo}">'
+                    '<div><div class="sw-brand-name">SciWeaver</div>'
+                    '<div class="sw-brand-sub">医学编辑工作台</div></div></div>',
+                    unsafe_allow_html=True)
 
 
 def send_layout(markdown):
@@ -274,8 +227,14 @@ def mode_badge() -> str:
 
 
 def page_header(title: str, desc: str) -> None:
+    labels = {"科普文章创作": "SCIENCE WRITING", "微信公众号排版": "WECHAT LAYOUT",
+              "知识库与风格库": "LIBRARY", "模型与 API 设置": "MODEL SETTINGS",
+              "历史稿件": "ARCHIVE", "医学期刊编校": "JOURNAL PROOFREADING"}
+    number = _SW_AGENTS.get(title)
+    badge = f'<span class="sw-agent">智能体 {number}</span>' if number else ""
     st.markdown(
-        f'<div class="sw-page-head"><div class="sw-page-title">{html_lib.escape(title)}</div>'
+        f'<div class="sw-page-head"><div class="sw-kicker">{labels.get(title, "SCIWEAVER")}</div>'
+        f'<div class="sw-page-title" role="heading" aria-level="1">{badge}<span>{html_lib.escape(title)}</span></div>'
         f'<div class="sw-page-desc">{desc}</div></div>',
         unsafe_allow_html=True,
     )
@@ -512,23 +471,19 @@ def _auto_refresh_task_panel(store, run_id: str, expanded: bool = False) -> None
 def page_writer() -> None:
     page_header(
         "科普文章创作",
-        "输入一个致癌物名称，系统自主完成研究计划、权威资料检索、证据整理、大纲撰写、"
-        "成稿、科学性核查与反思改稿。危害识别与实际暴露风险在稿件中强制分开陈述。",
+        "从选题到证据、初稿与科学审核，分别说明致癌危害与实际暴露风险。",
     )
 
     settings = get_settings()
     store = get_store()
     manager = get_task_manager(settings.db_path, settings)
 
-    st.markdown(mode_badge(), unsafe_allow_html=True)
-    st.write("")
-
     current = manager.current_run()
     active = bool(current and is_active(str(current.get("status") or "")))
 
-    left, right = st.columns([3, 2], gap="large")
+    left, right = st.columns([3, 2], gap="medium")
 
-    with left:
+    with left.container(border=True, key="writer_form"):
         st.markdown('<div class="sw-sec">选题</div>', unsafe_allow_html=True)
         topic = st.text_input(
             "致癌物名称",
@@ -876,11 +831,10 @@ def page_layout() -> None:
     """
     page_header(
         "微信公众号排版",
-        "左侧编辑原稿，中栏选定品牌视觉并查看 AI 排版设计建议，右栏实时预览 375px 手机效果。"
-        "排版只做视觉决策，不改动正文一个字。",
+        "编辑原稿、选择主题，实时预览 375 px 手机效果。导出前请核对数字和段落。",
     )
 
-    col_draft, col_design, col_preview = st.columns([4, 4, 4], gap="large")
+    col_draft, col_design, col_preview = st.columns([4, 3.7, 4.3], gap="medium")
 
     # ------------------------------------------------------------------ #
     # 左栏：原始稿件及编辑
@@ -1552,22 +1506,16 @@ def main() -> None:
     get_task_manager(settings.db_path, settings)
 
     with st.sidebar:
-        st.markdown(mode_badge(), unsafe_allow_html=True)
-        st.write("")
+        st.markdown('<div class="sw-nav-group">工作区</div>', unsafe_allow_html=True)
         nav = st.radio(
             "工作区",
-            options=[
-                "科普文章创作",
-                "微信公众号排版",
-                "知识库与风格库",
-                "模型与 API 设置",
-                "历史稿件",
-                "医学期刊编校",
-            ],
+            options=list(_SW_NAV),
             label_visibility="collapsed",
             key="nav",
         )
         st.divider()
+        st.caption("创作模型")
+        st.markdown(mode_badge(), unsafe_allow_html=True)
         from sciweaver.tools.registry import build_default_toolbox
         sources = build_default_toolbox()
         latest = get_store().latest_run("writer") or {}
@@ -1592,7 +1540,6 @@ def main() -> None:
         st.markdown(
             f'<div style="font-size:.72rem;color:{MUTED};line-height:1.9">'
             f"SciWeaver v{__version__}<br/>"
-            f"模型：{html_lib.escape(TaskModels(settings, get_store()).label())}<br/>"
             f"已注册：{' · '.join(sources.get(n).source for n in sources.names())}"
             f"</div>",
             unsafe_allow_html=True,
@@ -1605,13 +1552,14 @@ def main() -> None:
     elif nav == "医学期刊编校":
         from sciweaver.ui.proofreading import render_proofreading
 
-        page_header("医学期刊编校", "编辑加工前快速筛查，按补正、核改、确认三类分流。")
-        render_proofreading()
+        page_header("医学期刊编校", "先在本地检查稿件，再按需交给 AI 复核。按行定位问题，导出编辑建议。")
+        render_proofreading(settings, get_store())
     elif nav == "知识库与风格库":
         page_knowledge()
     elif nav == "模型与 API 设置":
         from sciweaver.ui.model_settings import render_model_settings
 
+        page_header("模型与 API 设置", "管理模型、任务路由与调用成本。")
         render_model_settings(get_store())
     else:
         page_history()

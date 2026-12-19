@@ -34,6 +34,7 @@ from sciweaver.knowledge.model_store import (
     TASK_LABELS,
     TASK_OUTLINE,
     TASK_POLISH,
+    TASK_PROOFREADING,
     TASK_RESEARCH_PLAN,
     TASK_VISUAL_REVIEW,
     TASK_WRITING,
@@ -53,6 +54,7 @@ ROUTABLE_TASKS: List[str] = [
     TASK_LAYOUT,
     TASK_VISUAL_REVIEW,
     TASK_EDIT_FEEDBACK,
+    TASK_PROOFREADING,
 ]
 
 
@@ -63,7 +65,6 @@ def _status_badge(config: ModelConfig) -> str:
 
 def render_model_settings(store) -> None:
     """渲染「模型与 API 设置」页面。"""
-    st.markdown("### 模型与 API 设置")
     st.caption(
         "在此配置 DeepSeek / OpenAI / 通义千问 / 本地兼容服务。"
         "API Key 只保存在本机（系统凭据或受保护的 .env），"
@@ -451,6 +452,7 @@ def _render_routes_tab(store, factory: ModelFactory, configs: List[ModelConfig])
     st.markdown("**任务路由**")
     st.caption(
         "可为每个任务指定模型。留空表示使用默认模型。"
+        "医学期刊编校可单独选择本地模型，稿件发送前需要在编校页确认。"
         "「视觉截图审核」只有路由到支持图片输入的模型才会启用。"
     )
 
