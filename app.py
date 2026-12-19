@@ -1,14 +1,4 @@
-"""SciWeaver · Streamlit 入口。
-
-四个页面：
-
-1. 科普文章创作   —— Agent 1
-2. 微信公众号排版 —— Agent 2
-3. 知识库与风格库
-4. 历史稿件
-
-界面基调：专业科学杂志风。白底、浅灰分区、低饱和深绿主色，强调留白与阅读体验。
-"""
+"""SciWeaver · 科普创作、微信排版与医学期刊编校。"""
 
 from __future__ import annotations
 
@@ -40,6 +30,7 @@ from sciweaver.knowledge.model_store import TASK_WRITING, TASK_LAYOUT
 from sciweaver.llm import secrets
 from sciweaver.ingest import ingest_file, ingest_text
 from sciweaver.knowledge.store import Store
+from sciweaver.ui import workspace as ws
 from sciweaver.pipeline.orchestrator import ArticlePipeline, LayoutPipeline
 from sciweaver.pipeline.task_manager import (
     TaskBusyError,
@@ -55,8 +46,7 @@ from sciweaver.rendering.engine import (
     verify_fidelity,
 )
 from sciweaver.rendering.markdown_parser import parse_markdown
-from sciweaver.rendering.preview import preview_brand_document, preview_rendered_html
-from sciweaver.rendering.themes import THEMES, get_theme, theme_options
+from sciweaver.rendering.preview import editor_preview
 from sciweaver.rendering import doocs as doocs_renderer
 from sciweaver.rendering.brand_themes import (
     BRAND_THEME_ORDER,
@@ -65,7 +55,7 @@ from sciweaver.rendering.brand_themes import (
 )
 
 st.set_page_config(
-    page_title="SciWeaver · 科普创作与公众号排版",
+    page_title="SciWeaver · 医学编辑工作台",
     page_icon=str(ROOT / "assets" / "favicon.svg"),
     layout="wide",
     initial_sidebar_state="expanded",
@@ -94,65 +84,36 @@ _STAGE_LABELS = {
     "error": "中断",
 }
 
-CSS = f"""
-<style>
-  .stApp {{ background:#FFFFFF; }}
-  html, body, [class*="css"] {{ font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",
-      "PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif; }}
-  .block-container {{ padding-top:2.2rem; padding-bottom:4rem; max-width:1180px; }}
+_SW_AGENTS = {"科普文章创作": 1, "微信公众号排版": 2, "医学期刊编校": 3}
+_SW_NAV = ("科普文章创作", "微信公众号排版", "知识库与风格库", "模型与 API 设置", "历史稿件", "医学期刊编校")
 
-  /* 侧栏 */
-  [data-testid="stSidebar"] {{ background:{PAPER}; border-right:1px solid {HAIRLINE}; }}
-  [data-testid="stSidebar"] .block-container {{ padding-top:1.6rem; }}
 
-  /* 品牌 */
-  .sw-brand {{ display:flex; align-items:center; gap:10px; margin-bottom:4px; }}
-  .sw-brand svg {{ width:26px; height:26px; }}
-  .sw-brand-name {{ font-size:1.06rem; font-weight:700; letter-spacing:.02em; color:{INK}; }}
-  .sw-brand-sub {{ font-size:.74rem; color:{MUTED}; letter-spacing:.14em; text-transform:uppercase; }}
+def _stylesheet():
+    from urllib.parse import quote
 
-  /* 页头 */
-  .sw-page-head {{ border-bottom:1px solid {HAIRLINE}; padding-bottom:.9rem; margin-bottom:1.5rem; }}
-  .sw-page-title {{ font-size:1.52rem; font-weight:700; color:{INK}; letter-spacing:.01em; }}
-  .sw-page-desc {{ font-size:.86rem; color:{MUTED}; margin-top:.28rem; line-height:1.7; }}
+    icons = [
+        "M15 5l4 4M4 20l5-1L21 7l-4-4L5 15zM14 20h7",
+        "M4 4h16v16H4zM4 10h16M10 10v10",
+        "M3 4q5-1 9 2 4-3 9-2v15q-5-1-9 2-4-3-9-2zM12 6v15",
+        "M3 6h4m4 0h10M3 18h10m4 0h4M3 12h11m4 0h3M7 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M14 12a2 2 0 1 0 4 0 2 2 0 1 0-4 0M13 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0",
+        "M3 5v5h5M3.4 10A9 9 0 1 1 5 18M12 7v5l4 2",
+        "M13 21H5V3h10l4 4v5M9 9h5M9 13h3M14 17l2 2 5-6",
+    ]
+    css = (ROOT / "assets/desk.css").read_text(encoding="utf-8")
+    for i, path in enumerate(icons, 1):
+        svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
+               f'stroke="black" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="{path}"/></svg>')
+        css += (f'.st-key-nav [role=radiogroup] label:nth-of-type({i})'
+                + '{--icon:url("data:image/svg+xml,' + quote(svg) + '")}')
+    for page, number in _SW_AGENTS.items():
+        position = _SW_NAV.index(page) + 1
+        selector = f'.st-key-nav [role=radiogroup] label:nth-of-type({position})'
+        css += selector + ' {--sw-agent-label: "智能体 ' + str(number) + '";}'
+        css += selector + '::after {content:var(--sw-agent-label);}'
+    return "<style>" + css + "</style>"
 
-  /* 徽标 */
-  .sw-badge {{ display:inline-flex; align-items:center; gap:6px; font-size:.72rem;
-      padding:.18rem .58rem; border-radius:2px; border:1px solid {HAIRLINE};
-      color:{MUTED}; background:#FFFFFF; letter-spacing:.02em; }}
-  .sw-badge-live {{ border-color:{PRIMARY}; color:{PRIMARY}; background:#F2F7F5; }}
-  .sw-badge-demo {{ border-color:#C9A227; color:#8A6D11; background:#FCF8EC; }}
-  .sw-dot {{ width:6px; height:6px; border-radius:50%; background:currentColor; display:inline-block; }}
 
-  /* 分区标题 */
-  .sw-sec {{ font-size:.78rem; font-weight:600; letter-spacing:.12em; color:{MUTED};
-      text-transform:uppercase; margin:.2rem 0 .5rem 0; }}
-
-  /* 指标卡 */
-  .sw-metric {{ border:1px solid {HAIRLINE}; border-radius:3px; padding:.72rem .85rem;
-      background:#FFFFFF; }}
-  .sw-metric-k {{ font-size:.7rem; color:{MUTED}; letter-spacing:.06em; }}
-  .sw-metric-v {{ font-size:1.22rem; font-weight:700; color:{INK}; margin-top:.16rem; }}
-  .sw-metric-n {{ font-size:.7rem; color:{MUTED}; margin-top:.14rem; }}
-
-  /* 状态标签 */
-  .sw-status {{ display:inline-block; font-size:.7rem; padding:.1rem .44rem; border-radius:2px;
-      border:1px solid {HAIRLINE}; color:{MUTED}; }}
-  .sw-status-run {{ border-color:{PRIMARY}; color:{PRIMARY}; background:#F2F7F5; }}
-  .sw-status-wait {{ border-color:#C9A227; color:#8A6D11; background:#FCF8EC; }}
-
-  /* 表格美化 */
-  [data-testid="stDataFrame"] {{ border:1px solid {HAIRLINE}; border-radius:3px; }}
-  .stButton > button {{ border-radius:3px; border:1px solid {HAIRLINE}; color:{INK};
-      background:#FFFFFF; font-size:.86rem; }}
-  .stButton > button:hover {{ border-color:{PRIMARY}; color:{PRIMARY}; background:#F7FAF9; }}
-  .stButton > button[kind="primary"] {{ background:{PRIMARY}; color:#FFFFFF; border-color:{PRIMARY}; }}
-  .stButton > button[kind="primary"]:hover {{ background:#26493F; color:#FFFFFF; }}
-  hr {{ border-color:{HAIRLINE}; }}
-  details {{ border-color:{HAIRLINE}; }}
-</style>
-"""
-
+CSS = _stylesheet()
 st.markdown(CSS, unsafe_allow_html=True)
 
 
@@ -214,38 +175,32 @@ def get_store() -> Store:
 
 
 def sidebar_brand() -> None:
+    import base64
+
+    logo = base64.b64encode((ROOT / "assets/favicon.svg").read_bytes()).decode("ascii")
     with st.sidebar:
-        st.markdown(
-            f"""
-            <div class="sw-brand">
-              <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="{PRIMARY}"/>
-              <path d="M18 44 L32 16 L46 44" fill="none" stroke="#fff" stroke-width="4.5"
-              stroke-linecap="round" stroke-linejoin="round"/>
-              <path d="M24 34 H40" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/></svg>
-              <div>
-                <div class="sw-brand-name">SciWeaver</div>
-                <div class="sw-brand-sub">Science · Weaving</div>
-              </div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
+        st.markdown(f'<div class="sw-brand"><img alt="" src="data:image/svg+xml;base64,{logo}">'
+                    '<div><div class="sw-brand-name">SciWeaver</div>'
+                    '<div class="sw-brand-sub">医学编辑工作台</div></div></div>',
+                    unsafe_allow_html=True)
 
 
-def send_layout(markdown):
-    set_layout_draft(markdown)
-    st.session_state["nav"] = "微信公众号排版"
-
-
-def set_layout_draft(text: str) -> None:
-    """把排版页的稿件内容设为指定文本。
-
-    实现要点：Streamlit 会按 widget key 恢复上次的输入状态，直接给
-    ``key`` 赋值往往不生效。这里通过递增 ``layout_version`` 让 textarea
-    换一个新 key（等价于新建 widget），``value`` 才会真正生效。
-    """
-    st.session_state["layout_draft"] = text
-    st.session_state["layout_version"] = st.session_state.get("layout_version", 0) + 1
+def _writer_result_actions(package, topic, run_status):
+    status = "needs_revision" if run_status == "needs_revision" or (
+        package.review and package.review.verdict == "needs_revision"
+    ) else package.status
+    text = package.markdown or ""
+    if not text.strip():
+        st.caption("正文生成后可下载、排版或编校。")
+        return
+    with st.container(horizontal=True, key="writer_actions"):
+        st.button("送去排版", type="primary", key="writer_layout", icon=":material/view_quilt:",
+                  on_click=ws.request_copy, args=(ws.LAYOUT, text, "创作成果", status))
+        st.button("送去编校", key="writer_proof", icon=":material/fact_check:",
+                  on_click=ws.request_copy, args=(ws.PROOF, text, "创作成果", status))
+        st.download_button("下载 Markdown 稿件", text, f"{topic}_稿件.md",
+                           "text/markdown", on_click="ignore", icon=":material/download:")
+    st.caption("仅复制当前正文，审稿意见与研究记录保留在创作页。")
 
 
 def mode_badge() -> str:
@@ -274,8 +229,14 @@ def mode_badge() -> str:
 
 
 def page_header(title: str, desc: str) -> None:
+    labels = {"科普文章创作": "SCIENCE WRITING", "微信公众号排版": "WECHAT LAYOUT",
+              "知识库与风格库": "LIBRARY", "模型与 API 设置": "MODEL SETTINGS",
+              "历史稿件": "ARCHIVE", "医学期刊编校": "JOURNAL PROOFREADING"}
+    number = _SW_AGENTS.get(title)
+    badge = f'<span class="sw-agent">智能体 {number}</span>' if number else ""
     st.markdown(
-        f'<div class="sw-page-head"><div class="sw-page-title">{html_lib.escape(title)}</div>'
+        f'<div class="sw-page-head"><div class="sw-kicker">{labels.get(title, "SCIWEAVER")}</div>'
+        f'<div class="sw-page-title" role="heading" aria-level="1">{badge}<span>{html_lib.escape(title)}</span></div>'
         f'<div class="sw-page-desc">{desc}</div></div>',
         unsafe_allow_html=True,
     )
@@ -284,67 +245,16 @@ def page_header(title: str, desc: str) -> None:
 def metric_row(items: List[Dict[str, str]]) -> None:
     if not items:
         return
-    cols = st.columns(len(items))
-    for col, item in zip(cols, items):
-        col.markdown(
-            f'<div class="sw-metric"><div class="sw-metric-k">{item["k"]}</div>'
-            f'<div class="sw-metric-v">{item["v"]}</div>'
-            f'<div class="sw-metric-n">{item["n"]}</div></div>',
-            unsafe_allow_html=True,
-        )
+    cards = "".join(
+        '<div class="sw-metric">' +
+        "".join(f'<div class="sw-metric-{key}">{html_lib.escape(str(item[key]))}</div>'
+                for key in ("k", "v", "n")) + '</div>' for item in items)
+    st.markdown(f'<div class="sw-metrics">{cards}</div>', unsafe_allow_html=True)
 
 
 def status_tag(status: str) -> str:
     css = "sw-status-run" if status == STATUS_VERIFIED else "sw-status-wait"
     return f'<span class="sw-status {css}">{html_lib.escape(status)}</span>'
-
-
-def build_preview_component(fragment: str, theme_key: str) -> str:
-    """手机端预览 + 一键复制富文本（同一 iframe 内实现，复制行为可靠）。"""
-    theme = get_theme(theme_key)
-    safe_fragment = fragment.replace("</script>", "<\\/script>")
-    return f"""<!DOCTYPE html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<style>
-  * {{ box-sizing:border-box; }}
-  body {{ margin:0; background:#EFEFEF;
-    font-family:{theme.font_body}; -webkit-font-smoothing:antialiased; }}
-  .bar {{ position:sticky; top:0; z-index:9; background:#FFFFFF;
-    border-bottom:1px solid {theme.border}; padding:9px 14px;
-    display:flex; align-items:center; gap:12px; }}
-  .bar button {{ font:inherit; font-size:13px; padding:5px 13px; cursor:pointer;
-    background:{theme.primary}; color:#FFFFFF; border:1px solid {theme.primary};
-    border-radius:3px; letter-spacing:.02em; }}
-  .bar button:active {{ opacity:.85; }}
-  .bar span {{ font-size:12px; color:{theme.muted}; }}
-  .stage {{ padding:18px 0 28px; }}
-  .phone {{ max-width:375px; margin:0 auto; background:{theme.bg};
-    padding:18px 16px 44px; box-shadow:0 1px 4px rgba(0,0,0,.09); }}
-  #content {{ color:{theme.text}; }}
-</style></head>
-<body>
-  <div class="bar">
-    <button id="copy">复制富文本</button>
-    <span id="msg">复制后可粘贴到公众号编辑器</span>
-  </div>
-  <div class="stage"><div class="phone"><div id="content">{safe_fragment}</div></div></div>
-<script>
-  document.getElementById('copy').addEventListener('click', function () {{
-    var node = document.getElementById('content');
-    var range = document.createRange();
-    range.selectNodeContents(node);
-    var sel = window.getSelection();
-    sel.removeAllRanges();
-    sel.addRange(range);
-    var ok = false;
-    try {{ ok = document.execCommand('copy'); }} catch (e) {{ ok = false; }}
-    document.getElementById('msg').textContent = ok
-      ? '已复制到剪贴板，可直接粘贴进公众号编辑器'
-      : '自动复制失败，请手动选中正文后复制';
-    sel.removeAllRanges();
-  }});
-</script>
-</body></html>"""
 
 
 def embed_preview(html: str, height: int = 760) -> None:
@@ -438,7 +348,11 @@ def _paint_task_panel(store, run: Optional[Dict[str, Any]], *, expanded: bool = 
     所有数字都来自 runs / model_usage 的真实记录——**不根据页面是否打开推断状态**。
     """
     if not run:
-        st.info("尚未开始 —— 点击「开始研究并创作」后这里会显示任务进度。")
+        st.markdown(
+            '<div class="sw-steps"><div><b>01</b>制定计划与检索证据</div>'
+            '<div><b>02</b>整理大纲与撰写初稿</div>'
+            '<div><b>03</b>科学审核与修订</div></div>', unsafe_allow_html=True)
+        st.caption("开始后可切换页面。任务完成时，正文和审稿意见会自动显示。")
         return
 
     status = str(run.get("status") or "")
@@ -454,20 +368,10 @@ def _paint_task_panel(store, run: Optional[Dict[str, Any]], *, expanded: bool = 
     cost_text = "费用未知" if usage["cost_unknown"] else f"${usage['estimated_usd']:.6f}"
 
     st.markdown(
-        f'<div class="sw-metric" style="margin-bottom:.4rem">'
-        f'<div class="sw-metric-k">当前任务</div>'
-        f'<div class="sw-metric-v" style="font-size:1rem">{html_lib.escape(topic or "（未命名）")}</div>'
-        f'<div class="sw-metric-n">任务 ID：{html_lib.escape(run_id)}</div></div>',
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        f'<div class="sw-metric" style="margin-bottom:.4rem">'
-        f'<div class="sw-metric-k">执行状态</div>'
-        f'<div class="sw-metric-v" style="font-size:1rem">{html_lib.escape(status_label(status))}</div>'
-        f'<div class="sw-metric-n">当前阶段：'
-        f'{html_lib.escape(_STAGE_LABELS.get(stage, stage or "—"))}</div></div>',
-        unsafe_allow_html=True,
-    )
+        '<div class="sw-run">'
+        f'<strong>{html_lib.escape(topic or "未命名")}</strong>'
+        f'<span>{html_lib.escape(status_label(status))}</span></div>', unsafe_allow_html=True)
+    st.caption("当前阶段 · " + _STAGE_LABELS.get(stage, stage or "—"))
     message = str(run.get("stage_message") or "")
     if message:
         st.caption(message[:200])
@@ -500,38 +404,37 @@ def _paint_task_panel(store, run: Optional[Dict[str, Any]], *, expanded: bool = 
 
     log_text = str(run.get("log_text") or "")
     with st.expander("执行日志", expanded=expanded):
-        st.code(log_text or "（暂无日志）")
+        st.caption("任务 ID · " + run_id)
+        st.code(log_text or "暂无日志")
 
 
 @st.fragment(run_every="2s")
 def _auto_refresh_task_panel(store, run_id: str, expanded: bool = False) -> None:
-    """任务活跃时每 2 秒自动刷新进度（只重跑这一小块，不影响整页）。"""
-    _paint_task_panel(store, store.get_run(run_id), expanded=expanded)
+    """运行中仅刷新进度，结束时刷新一次全文和操作区。"""
+    run = store.get_run(run_id)
+    if not run or not is_active(str(run.get("status") or "")):
+        if st.session_state.get("_completed_refresh") != run_id:
+            st.session_state["_completed_refresh"] = run_id
+            st.rerun()
+    _paint_task_panel(store, run, expanded=expanded)
 
 
 def page_writer() -> None:
     page_header(
         "科普文章创作",
-        "输入一个致癌物名称，系统自主完成研究计划、权威资料检索、证据整理、大纲撰写、"
-        "成稿、科学性核查与反思改稿。危害识别与实际暴露风险在稿件中强制分开陈述。",
+        "从选题到证据、初稿与科学审核，分别说明致癌危害与实际暴露风险。",
     )
 
     settings = get_settings()
     store = get_store()
     manager = get_task_manager(settings.db_path, settings)
 
-    st.markdown(mode_badge(), unsafe_allow_html=True)
-    st.write("")
+    left, right = st.container(key="writer_row").columns([1.45, 1], gap="medium")
 
-    current = manager.current_run()
-    active = bool(current and is_active(str(current.get("status") or "")))
-
-    left, right = st.columns([3, 2], gap="large")
-
-    with left:
+    with left.container(border=True, key="writer_form"):
         st.markdown('<div class="sw-sec">选题</div>', unsafe_allow_html=True)
         topic = st.text_input(
-            "致癌物名称",
+            "致癌物名称", key="write_topic",
             placeholder="例如：石棉 / 石棉（asbestos）/ 苯 / 烟草烟雾",
             label_visibility="collapsed",
         )
@@ -540,23 +443,23 @@ def page_writer() -> None:
         st.markdown('<div class="sw-sec">创作定位</div>', unsafe_allow_html=True)
         c_aud, c_type = st.columns(2)
         audience = c_aud.selectbox(
-            "目标读者",
+            "目标读者", key="write_audience",
             options=["大众读者", "科普爱好者", "临床与公卫从业者", "非专业学生"],
             index=0,
         )
         article_type = c_type.selectbox(
-            "文章类型",
+            "文章类型", key="write_kind",
             options=["知识科普", "风险提示", "深度解读", "职业健康", "研究综述", "专题文献解读"],
             index=0,
         )
         c_len, c_depth = st.columns(2)
         length_target = c_len.selectbox(
-            "篇幅",
+            "篇幅", key="write_length",
             options=["短（800 字内）", "中（1500 字左右）", "长（2500 字以上）"],
             index=1,
         )
         research_depth = c_depth.selectbox(
-            "研究深度",
+            "研究深度", key="write_depth",
             options=["标准（权威机构为主）", "深入（含原始研究与机制）", "速览（结论与要点）"],
             index=0,
         )
@@ -564,8 +467,8 @@ def page_writer() -> None:
         # ---- 运行参数：检索/反思轮数与调试信息收进高级设置 ------------- #
         with st.expander("高级设置（检索轮数、反思轮数、调试信息）", expanded=False):
             c1, c2 = st.columns(2)
-            research_rounds = c1.slider("检索轮数", 1, 5, settings.max_research_rounds)
-            reflection_rounds = c2.slider("反思轮数", 0, 4, settings.max_reflection_rounds)
+            research_rounds = c1.slider("检索轮数", 1, 5, settings.max_research_rounds, key="write_search")
+            reflection_rounds = c2.slider("反思轮数", 0, 4, settings.max_reflection_rounds, key="write_reflect")
             show_debug = st.checkbox("执行时输出调试信息", value=False)
             st.caption(
                 "检索轮数影响证据覆盖广度，反思轮数影响稿件打磨次数；"
@@ -576,7 +479,7 @@ def page_writer() -> None:
         style_options = ["（不使用风格库）"] + [p["name"] for p in profiles]
         examples = {"范文 · " + ex.title: ex for ex in store.list_exemplars()}
         style_options += ["个人偏好与高分范文", *examples]
-        style_choice = st.selectbox("写作风格", style_options, index=0)
+        style_choice = st.selectbox("写作风格", style_options, index=0, key="write_style")
 
         style_text = ""
         for profile in profiles:
@@ -606,18 +509,25 @@ def page_writer() -> None:
             f"{positioning}\n{style_text}" if style_text else positioning
         )
 
-        active_now = bool(manager.has_active_task())
+        # 按钮与进度共用同一份任务快照，避免任务在两次查询间完成后按钮仍被禁用。
+        # 提交时任务管理器还会在锁内复查数据库。
+        current = manager.current_run()
+        active = bool(current and is_active(str(current.get("status") or "")))
+        if TaskModels(settings, store).demo:
+            st.caption("演示模式仍会联网检索。写作和审核只使用占位文本。")
+        else:
+            st.caption("开始后将联网检索并调用当前模型，可能产生费用。")
         run_clicked = st.button(
             "开始研究并创作",
             type="primary",
-            use_container_width=True,
-            disabled=(not topic.strip()) or active_now,
+            width="stretch",
+            disabled=(not topic.strip()) or active,
         )
-        if active_now:
+        if active:
             st.caption("已有任务正在执行；请等待完成，或在右侧取消后再开始新任务。")
 
     saved_runs = store.resumable_runs()
-    if saved_runs and not active_now:
+    if saved_runs and not active:
         with st.expander("从已保存的研究继续 · 跳过检索", expanded=True):
             saved = st.selectbox("未完成的研究", saved_runs,
                                  format_func=lambda r: f"{r['topic']} · {r['hits']} 条 · {r['id']}")
@@ -651,18 +561,15 @@ def page_writer() -> None:
     if submit_error:
         st.warning(submit_error)
 
-    current = manager.current_run()
-    active = bool(current and is_active(str(current.get("status") or "")))
-
-    with right:
-        st.markdown('<div class="sw-sec">执行状态</div>', unsafe_allow_html=True)
-        _render_model_status(settings, store)
+    with right.container(border=True, key="writer_progress"):
+        st.markdown('<div class="sw-sec">创作进度</div>', unsafe_allow_html=True)
         if active and current:
             _auto_refresh_task_panel(store, current["id"], show_debug)
         else:
             _paint_task_panel(store, current, expanded=show_debug)
-
-    st.divider()
+        with st.expander("模型与连接状态"):
+            _render_model_status(settings, store)
+            st.button("管理模型", on_click=ws.navigate, args=(ws.MODELS,), key="writer_models")
 
     package = package_from_payload((current or {}).get("payload"))
     if package is None or not (
@@ -671,14 +578,10 @@ def page_writer() -> None:
         if not active:
             if current:
                 st.info("这次任务没有产出可展示的成果，详见上方执行日志与用量。")
-            else:
-                st.info(
-                    "输入一个致癌物名称后点击「开始研究并创作」。"
-                    "任务在后台执行，切换页面或刷新浏览器都不会中断。"
-                )
             _render_history_hint()
         return
 
+    st.divider()
     topic = package.topic or (current or {}).get("topic") or ""
 
     evidence = package.evidence
@@ -705,7 +608,7 @@ def page_writer() -> None:
             },
             {
                 "k": "执行状态",
-                "v": package.status,
+                "v": status_label(package.status),
                 "n": "演示模式" if package.demo else "真实模型",
             },
         ]
@@ -717,19 +620,11 @@ def page_writer() -> None:
     )
 
     with tabs[0]:
-        st.markdown(package.markdown)
-        st.divider()
-        c1, c2 = st.columns(2)
-        with c1:
-            st.download_button(
-                "下载 Markdown 稿件",
-                data=package.markdown,
-                file_name=f"{topic}_稿件.md",
-                mime="text/markdown",
-                use_container_width=True,
-            )
-        with c2:
-            st.button("一键进入公众号排版 →", type="primary", use_container_width=True, on_click=send_layout, args=(package.markdown,))
+        if package.markdown and package.markdown.strip():
+            _writer_result_actions(package, topic, (current or {}).get("status"))
+            st.markdown(package.markdown)
+        else:
+            st.caption("尚未生成正文，可先查看已有证据和研究计划。")
 
     with tabs[1]:
         st.caption(
@@ -757,7 +652,7 @@ def page_writer() -> None:
                     }
                     for card in build.cards
                 ],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 height=300,
             )
@@ -854,12 +749,18 @@ def page_writer() -> None:
 
 def _render_history_hint() -> None:
     store = get_store()
-    drafts = store.list_drafts(limit=3)
+    drafts = store.list_drafts(limit=3, archived=False)
     if not drafts:
         return
-    st.markdown('<div class="sw-sec">最近稿件</div>', unsafe_allow_html=True)
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown('<div class="sw-sec">最近稿件</div>', unsafe_allow_html=True)
+        st.button("查看全部", type="tertiary", on_click=ws.navigate, args=(ws.HISTORY,))
     for draft in drafts:
-        st.caption(f"· {draft.title or draft.topic}（{draft.status}）")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.text((draft.title or draft.topic or "未命名")[:48] + f" · {draft.status}")
+            for target, label in ((ws.LAYOUT, "排版"), (ws.PROOF, "编校")):
+                st.button(label, key=f"recent_{target}_{draft.id}", disabled=not draft.content_md.strip(),
+                          on_click=ws.request_copy, args=(target, draft.content_md, ws.HISTORY, draft.status))
 
 
 # --------------------------------------------------------------------------- #
@@ -868,79 +769,89 @@ def _render_history_hint() -> None:
 
 
 def page_layout() -> None:
-    """宽屏三栏排版页。
+    """原稿和预览并排，复杂参数与 AI 建议按需展开。"""
+    from sciweaver.rendering import publication
 
-    布局（任务书第五章）：
-    左栏 = 原始稿件及编辑；中栏 = 排版主题 / AI 设计建议 / 参数设置；
-    右栏 = 375px 手机端预览。
-    """
-    page_header(
-        "微信公众号排版",
-        "左侧编辑原稿，中栏选定品牌视觉并查看 AI 排版设计建议，右栏实时预览 375px 手机效果。"
-        "排版只做视觉决策，不改动正文一个字。",
-    )
-
-    col_draft, col_design, col_preview = st.columns([4, 4, 4], gap="large")
-
-    # ------------------------------------------------------------------ #
-    # 左栏：原始稿件及编辑
-    # ------------------------------------------------------------------ #
-    with col_draft:
-        st.markdown('<div class="sw-sec">原始稿件</div>', unsafe_allow_html=True)
-
-        b1, b2 = st.columns([1, 3])
-        if b1.button("载入示例稿", use_container_width=True):
-            set_layout_draft(SAMPLE_ARTICLE)
-            st.rerun()
-        b2.caption("示例稿为科普长文范例。")
-
-        version = st.session_state.get("layout_version", 0)
-        text_value = st.text_area(
-            "稿件内容（Markdown / 纯文本）",
-            value=st.session_state.get("layout_draft", ""),
-            key=f"layout_input_{version}",
-            height=420,
-            placeholder="# 标题\n\n正文段落……",
-        )
-        st.session_state["layout_draft"] = text_value
-
-        uploaded = st.file_uploader(
-            "或上传文件（.md / .txt / .docx）", type=["md", "markdown", "txt", "docx"]
-        )
-        if uploaded is not None:
-            result = ingest_file(uploaded.name, uploaded.getvalue())
-            if result.ok:
-                st.text_area(
-                    "已导入内容（可继续编辑）", value=result.markdown, height=180, key="imported"
-                )
-                if st.button("使用导入的内容"):
-                    set_layout_draft(result.markdown)
-                    st.rerun()
-            else:
-                st.error(result.note)
-
-        planner = LayoutPlanner()
-        markdown_text = text_value or ""
-        if markdown_text.strip():
-            info = planner.analyze(markdown_text)
-            st.caption(
-                f"{info['char_count']} 字 · {info['heading_count']} 标题 · "
-                f"{info['paragraph_count']} 段 · {info['table_count']} 表 · "
-                f"{info['list_count']} 列表 · {info['citation_count']} 处引用"
-            )
-
-    # ------------------------------------------------------------------ #
-    # 中栏：排版主题 + AI 设计建议 + 参数设置
-    # ------------------------------------------------------------------ #
-    with col_design:
-        st.markdown('<div class="sw-sec">排版主题</div>', unsafe_allow_html=True)
-
+    page_header("微信公众号排版", "编辑、预览和导出使用同一份正文。需要核对内容时，可把副本送去编校。")
+    with st.container(key="layout_bar", horizontal=True, vertical_alignment="center"):
         brand_key = st.selectbox(
-            "卫途品牌视觉",
-            options=BRAND_THEME_ORDER,
-            format_func=lambda v: get_brand_theme(v).label,
-            index=BRAND_THEME_ORDER.index("weitu"),
+            "样式预设", options=[*BRAND_THEME_ORDER, publication.KEY],
+            format_func=lambda v: publication.LABEL if v == publication.KEY else get_brand_theme(v).label,
+            key="layout_style", width=192, label_visibility="collapsed",
         )
+        view = st.segmented_control("排版视图", ["并排", "专注编辑", "宽屏预览"], default="并排",
+                                    key="layout_view", label_visibility="collapsed") or "并排"
+        st.button("历史稿件", icon=":material/history:", on_click=ws.navigate, args=(ws.HISTORY,))
+    ws.origin(ws.LAYOUT)
+    if view == "并排":
+        row = st.container(key="layout_row")
+        edit, output = row.columns([1.12, 1], gap="medium")
+    elif view == "宽屏预览":
+        output = st.container()
+        edit = st.container()
+    else:
+        edit = st.container()
+        output = None
+    editor = edit.container(border=True, key="layout_edit")
+    preview = output.container(border=True, key="layout_preview") if output is not None else None
+    width = 680 if view == "宽屏预览" else 375
+    with editor:
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.markdown('<div class="sw-sec">原始稿件</div>', unsafe_allow_html=True)
+            st.button("载入示例稿", key="layout_sample", icon=":material/article:", type="tertiary",
+                      on_click=ws.request_copy, args=(ws.LAYOUT, publication.SAMPLE if brand_key == publication.KEY
+                                                      else SAMPLE_ARTICLE, "示例稿"))
+        version = st.session_state.get("layout_version", 0)
+        widget = f"layout_input_{version}"
+        markdown_text = st.text_area(
+            "稿件内容（Markdown / 纯文本）", value=st.session_state.get("layout_draft", ""),
+            key=widget, height=610 if view == "专注编辑" else 396, label_visibility="collapsed",
+            placeholder="粘贴正文，或从下方导入 Word、Markdown 和 TXT 文件。\n\n# 文章标题\n\n正文段落……",
+        )
+        if markdown_text != st.session_state.get("layout_draft", ""):
+            ws.layout_changed()
+            st.session_state["layout_draft"] = markdown_text
+            st.session_state["layout_topic"] = markdown_text.strip().split("\n")[0].lstrip("# ")[:100]
+
+        if markdown_text.strip():
+            info = LayoutPlanner().analyze(markdown_text)
+            st.caption(f"{info['char_count']:,} 字　·　{info['paragraph_count']} 段　·　"
+                       f"{info['heading_count']} 个标题　·　{info['table_count']} 张表　·　"
+                       f"{info['citation_count']} 处引用")
+        with st.container(horizontal=True, key="layout_actions"):
+            with st.popover("导入文件", icon=":material/upload_file:"):
+                uploaded = st.file_uploader("Word、Markdown 或 TXT", type=["md", "markdown", "txt", "docx"])
+                if uploaded is not None:
+                    result = ingest_file(uploaded.name, uploaded.getvalue())
+                    if result.ok:
+                        import_key = "imported_" + ws.fingerprint(result.markdown)
+                        imported = st.text_area("已导入内容（可继续编辑）", value=result.markdown,
+                                                height=180, key=import_key)
+                        st.button("使用导入的内容", on_click=ws.request_copy, disabled=not imported.strip(),
+                                  args=(ws.LAYOUT, imported, "文件导入", "", "", import_key))
+                    else:
+                        st.error(result.note)
+            st.button("送去编校", icon=":material/fact_check:", key="layout_to_proof",
+                      on_click=ws.request_copy, disabled=not markdown_text.strip(),
+                      args=(ws.PROOF, markdown_text, "排版页", ws.source_status(ws.LAYOUT), "", widget))
+            saved = st.session_state.get("_saved_layout") == (ws.fingerprint(markdown_text), brand_key)
+            with st.popover("已保存" if saved else "保存副本", icon=":material/bookmark:",
+                            disabled=saved or not markdown_text.strip()):
+                st.caption("把正文和预设名称存到本机历史稿件。请先确认正文已脱敏。署名栏、二维码和报告不随副本保存。")
+                if st.button("确认保存到历史稿件", key="save_layout", type="primary"):
+                    ws.save_layout(get_store(), markdown_text, brand_key)
+                    st.rerun()
+
+    if view == "专注编辑":
+        st.caption("切回「并排」或「宽屏预览」即可查看版式和导出文件。")
+        return
+    controls = edit.container(border=True, key="layout_controls")
+    if brand_key == publication.KEY:
+        from sciweaver.ui.publication import render_publication
+
+        render_publication(markdown_text, controls, preview, embed_preview, width=width)
+        return
+    with controls:
         theme_obj = get_brand_theme(brand_key)
         st.caption(theme_obj.description)
 
@@ -956,7 +867,7 @@ def page_layout() -> None:
             justify = st.checkbox(
                 "正文两端对齐", theme_obj.is_use_justify, key=f"bj_{brand_key}"
             )
-            st.caption("改动只影响视觉，不改正文。调整结果可保存为个人审美偏好。")
+            st.caption("只调整版式。保存副本只记录预设名称，不保存本次微调值。")
 
         overrides = {
             "primary_color": p_color,
@@ -967,10 +878,11 @@ def page_layout() -> None:
             "is_use_justify": justify,
         }
 
+    with edit.expander("排版建议与配图", expanded=False):
         # -- AI 设计建议（语义排版 + 配图） ---------------------------- #
         st.markdown('<div class="sw-sec">AI 设计建议</div>', unsafe_allow_html=True)
         if not markdown_text.strip():
-            st.info("左侧填入稿件后，这里给出逐块的语义排版方案与配图建议。")
+            st.info("填入稿件即可查看本地排版建议。")
         else:
             from hashlib import sha256
             cases = {case.title: case for case in get_store().list_layout_cases()}
@@ -978,14 +890,17 @@ def page_layout() -> None:
             hint = layout_hint(cases[selected]) if selected in cases else ""
             key = sha256((markdown_text + "\0" + hint).encode()).hexdigest()
             layout_models = TaskModels(get_settings(), get_store(), agent="layout")
-            if st.button("AI 分析排版与配图（发送稿件片段给所配置模型）", disabled=layout_models.demo):
+            with st.popover("AI 分析排版与配图", disabled=layout_models.demo):
+                st.caption("会向排版模型发送稿件片段和案例摘要，可能产生费用。请先核对脱敏与授权。")
+                analyze = st.button("确认发送并分析", disabled=layout_models.demo)
+            if analyze:
                 try:
                     layout_client = layout_models.for_task(TASK_LAYOUT)
                     semantic = SemanticLayoutAgent(layout_client).plan(markdown_text, reference=hint)
                     illus, illus_status = IllustrationAgent(layout_client).plan(semantic, topic=st.session_state.get("layout_topic", ""))
                     st.session_state["layout_ai_result"] = (key, semantic, illus, illus_status)
-                except Exception as exc:
-                    st.error(f"模型排版分析未完成：{exc}")
+                except Exception:
+                    st.error("排版分析未完成。请核对模型设置和额度，本地排版仍可用。")
             cached = st.session_state.get("layout_ai_result")
             if cached and cached[0] == key:
                 _, semantic, illus, illus_status = cached
@@ -1025,7 +940,7 @@ def page_layout() -> None:
                     }
                     for b in semantic.blocks
                 ]
-                st.dataframe(rows, use_container_width=True, hide_index=True)
+                st.dataframe(rows, width="stretch", hide_index=True)
 
             with st.expander("配图建议", expanded=False):
                 if not illus:
@@ -1056,68 +971,59 @@ def page_layout() -> None:
                             f"建议：{edit['suggestion']}\n\n"
                             f"理由：{edit['reason']}"
                         )
-
-    # ------------------------------------------------------------------ #
-    # 右栏：375px 手机端预览
-    # ------------------------------------------------------------------ #
-    with col_preview:
-        st.markdown('<div class="sw-sec">手机端预览（375px）</div>', unsafe_allow_html=True)
-
+    with preview:
+        st.markdown(f'<div class="sw-sec">{"手机端预览（375px）" if width == 375 else "宽屏预览（680px）"}</div>',
+                    unsafe_allow_html=True)
         if not markdown_text.strip():
-            st.info("左侧输入稿件后，这里会实时渲染 375px 手机预览。")
+            st.markdown(
+                '<div class="sw-empty-preview"><div class="sw-paper" aria-hidden="true">'
+                '<strong></strong><i></i><i></i><i></i><b></b><i></i><i></i></div>'
+                '<strong>等待原稿</strong><span>粘贴正文、导入文件或载入示例稿</span></div>',
+                unsafe_allow_html=True,
+            )
             return
 
         effective = get_brand_theme_with_overrides(brand_key, overrides)
-        result = doocs_renderer.render_brand_theme(
-            markdown_text, brand_key, overrides=overrides, verify=True, timeout=120
-        )
+        cache_key = (ws.fingerprint(markdown_text), brand_key, tuple(sorted(overrides.items())))
+        cached = st.session_state.get("_rendered")
+        if cached and cached[0] == cache_key:
+            result = cached[1]
+        else:
+            with st.spinner("正在生成预览…"):
+                result = doocs_renderer.render_brand_theme(
+                    markdown_text, brand_key, overrides=overrides, verify=True, timeout=120
+                )
+            if result.ok and not result.fallback:
+                st.session_state["_rendered"] = (cache_key, result)
         if not result.ok:
-            st.error(f"官方渲染失败：{result.error}")
+            st.error(f"预览失败：{result.error}")
             return
         if result.fallback:
-            st.warning(f"官方管线不可用，已回退自研引擎（{result.error}）。")
+            st.warning("当前使用本地备用样式。导出前请核对版式，或选择「发表定稿」。")
 
-        preview_html = preview_rendered_html(result.html)
-        embed_preview(preview_html, height=820)
-
-        st.caption(
-            f"引擎：{'回退引擎' if result.fallback else 'doocs/md 官方'} ｜ 主题：{result.theme or effective.label} ｜ "
-            f"主色 {effective.primary_color} ｜ 正文 {effective.text_color} ｜ "
-            f"{effective.font_size} / 行高 {effective.line_height} ｜ 段距 {effective.paragraph_spacing} ｜ "
-            f"正文 {len(markdown_text)} 字符"
-        )
-
-        c1, c2 = st.columns(2)
-        with c1:
-            st.download_button(
-                "导出 HTML",
-                data=result.html,
-                file_name=f"sciweaver_{brand_key}.html",
-                mime="text/html",
-                use_container_width=True,
-            )
-        with c2:
-            st.download_button(
-                "下载 Markdown 源稿",
-                data=markdown_text,
-                file_name="sciweaver_源稿.md",
-                mime="text/markdown",
-                use_container_width=True,
-            )
-
-        # ---- 官方编辑器入口 ----
-        doocs_ready = doocs_renderer.is_available()
-        if doocs_ready:
-            st.markdown('<div class="sw-sec">官方编辑器</div>', unsafe_allow_html=True)
-            st.caption(
-                "doocs/md 官方 Web 版在本机运行中。打开后可继续精修，"
-                "并用顶栏「复制」一键复制公众号富文本。"
-            )
+        with st.container(horizontal=True):
+            st.download_button("导出 HTML", result.html, f"sciweaver_{brand_key}.html", "text/html",
+                               type="primary", icon=":material/download:", on_click="ignore")
+            st.download_button("下载 Markdown 源稿", markdown_text, "sciweaver_源稿.md",
+                               "text/markdown", on_click="ignore")
+        st.caption(f"{'回退引擎' if result.fallback else 'doocs/md 官方'}　·　{result.theme or effective.label}"
+                   + ("" if result.fallback else f"　·　{effective.font_size} / 行高 {effective.line_height}"))
+        embed_preview(editor_preview(result.html, width=width), height=660)
+        with st.expander("在本机 doocs/md 编辑器中精修"):
+            st.caption("需要先启动本机编辑器。点击后会在本机导出目录保存正文，供编辑器导入。")
             if st.button("准备发送至官方编辑器"):
-                st.session_state["doocs_link"] = (markdown_text, doocs_renderer.web_editor_url(markdown_text))
+                st.session_state.pop("doocs_link", None)
+                if doocs_renderer.web_editor_available():
+                    url = doocs_renderer.web_editor_url(markdown_text)
+                    if url == doocs_renderer.WEB_EDITOR_BASE:
+                        st.warning("未能生成导入链接，请下载源稿后手动导入。")
+                    else:
+                        st.session_state["doocs_link"] = (ws.fingerprint(markdown_text), url)
+                else:
+                    st.warning("未连接到本机编辑器，未发送稿件。可直接下载 HTML 或 Markdown。")
             link = st.session_state.get("doocs_link")
-            if link and link[0] == markdown_text:
-                st.link_button("在官方编辑器中打开当前稿件", link[1], use_container_width=False)
+            if link and link[0] == ws.fingerprint(markdown_text):
+                st.link_button("打开当前稿件", link[1])
 
 
 # --------------------------------------------------------------------------- #
@@ -1128,11 +1034,13 @@ def page_layout() -> None:
 def page_knowledge() -> None:
     page_header(
         "知识库与风格库",
-        "维护写作偏好、风格条目与检索证据缓存。风格库条目会在成稿时注入提示词，"
-        "证据缓存用于避免重复请求同一文献。",
+        "写作偏好与范文用于创作，视觉案例用于排版。检索缓存可按需查看。",
     )
 
     store = get_store()
+    with st.container(horizontal=True):
+        st.button("返回创作页", key="library_writer", on_click=ws.navigate, args=(ws.WRITER,))
+        st.button("查看排版工作区", key="library_layout", on_click=ws.navigate, args=(ws.LAYOUT,))
     tab_prefs, tab_styles, tab_cache, tab_cases, tab_exemplars = st.tabs(
         ["写作偏好", "风格库", "证据缓存", "排版案例库", "科普范文"]
     )
@@ -1194,7 +1102,7 @@ def page_knowledge() -> None:
                     }
                     for p in profiles
                 ],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
             )
         else:
@@ -1248,7 +1156,7 @@ def page_knowledge() -> None:
                     }
                     for item in cached
                 ],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True,
                 height=360,
             )
@@ -1419,7 +1327,7 @@ def _render_layout_cases_tab(store) -> None:
             if case.params:
                 st.dataframe(
                     [{"参数": PARAM_LABELS.get(k, k), "值": v} for k, v in case.params.items()],
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                 )
             else:
@@ -1447,7 +1355,7 @@ def _render_layout_cases_tab(store) -> None:
                                 "该宽度未检测到的元素": "、".join(missing) if missing else "—",
                             }
                         )
-                st.dataframe(rows, use_container_width=True, hide_index=True)
+                st.dataframe(rows, width="stretch", hide_index=True)
 
             if case.extracted_at:
                 st.caption(f"提取时间：{time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(case.extracted_at))}")
@@ -1465,70 +1373,77 @@ def _render_layout_cases_tab(store) -> None:
 def page_history() -> None:
     page_header(
         "历史稿件",
-        "所有保存的稿件与排版结果都在这里。可检索、预览、导出与归档。",
+        "按来源、状态或关键词检索。再次编辑会使用副本，保留原记录。",
     )
 
     store = get_store()
-    c1, c2, c3 = st.columns([2, 2, 1])
-    keyword = c1.text_input("检索", placeholder="标题 / 主题 / 正文关键词")
-    agent_filter = c2.selectbox("类型", options=["全部", "writer", "layout"], index=0)
-    limit = c3.selectbox("条数", options=[20, 50, 100, 200], index=1)
-
-    drafts = store.list_drafts(
-        agent=None if agent_filter == "全部" else agent_filter,
-        keyword=keyword.strip(),
-        limit=limit,
-    )
-    st.caption(f"共 {len(drafts)} 条记录")
-
+    with st.container(key="archive_search", border=True):
+        q, category, state, count = st.columns([3, 1.3, 1.4, 1])
+        keyword = q.text_input("检索", placeholder="搜索标题、主题或正文", key="history_query")
+        agents = {"全部": None, "创作": "writer", "排版": "layout"}
+        agent = category.selectbox("稿件来源", list(agents), key="history_type")
+        status = state.selectbox("稿件状态", ["使用中", "已归档", "全部"], key="history_status")
+        limit = count.selectbox("每页", [10, 20, 50], key="history_limit")
+    filters = dict(agent=agents[agent], keyword=keyword.strip(),
+                   archived={"使用中": False, "已归档": True, "全部": None}[status])
+    total = store.count_drafts(**filters)
+    pages = max(1, (total + limit - 1) // limit)
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.caption(f"共 {total} 份稿件　·　按最后更新排序")
+        page = 1
+        if pages > 1:
+            page = st.selectbox("页码", list(range(1, pages + 1)), format_func=lambda n: f"第 {n} / {pages} 页",
+                                width=140, label_visibility="collapsed")
+    drafts = store.list_drafts(**filters, limit=limit, offset=(page - 1) * limit)
     if not drafts:
-        st.info("暂无历史稿件。在「科普文章创作」或「微信公众号排版」页面保存后即可在此看到。")
-        return
+        st.info("当前条件下没有稿件。可以调整筛选条件，或从创作和排版页开始。")
 
     for draft in drafts:
         title = draft.title or draft.topic or "（无标题）"
-        with st.expander(f"{title}　·　{draft.agent}　·　{draft.status}"):
-            st.caption(f"主题：{draft.topic} ｜ 更新于 {_fmt_time(draft.updated_at)}")
-            st.markdown(draft.content_md[:4000] + ("…" if len(draft.content_md) > 4000 else ""))
-            st.divider()
-            c1, c2, c3 = st.columns(3)
-            with c1:
-                st.download_button(
-                    "下载 Markdown",
-                    data=draft.content_md,
-                    file_name=f"{title[:40]}.md",
-                    mime="text/markdown",
-                    key=f"dl_md_{draft.id}",
-                )
-            with c2:
-                st.button("送去排版", key=f"to_layout_{draft.id}",
-                          on_click=send_layout, args=(draft.content_md,))
-            with c3:
-                if st.button("归档", key=f"del_{draft.id}"):
-                    store.delete_draft(draft.id, soft=True)
-                    st.rerun()
+        text = draft.content_md or ""
+        kind = {"writer": "创作", "layout": "排版"}.get(draft.agent, draft.agent)
+        label = {"archived": "已归档", "needs_revision": "待修订"}.get(draft.status, draft.status)
+        with st.expander(f"{title[:86]}　·　{kind}　·　{label}"):
+            st.caption(f"{_fmt_time(draft.updated_at)} 更新　·　{len(text):,} 字符")
+            from sciweaver.rendering import publication
+            theme = draft.theme if draft.theme in [*BRAND_THEME_ORDER, publication.KEY] else ""
+            with st.container(horizontal=True):
+                st.button("送去排版", key=f"to_layout_{draft.id}", disabled=not text.strip(),
+                          on_click=ws.request_copy, args=(ws.LAYOUT, text, ws.HISTORY, draft.status, theme))
+                st.button("送去编校", key=f"to_proof_{draft.id}", disabled=not text.strip(),
+                          on_click=ws.request_copy, args=(ws.PROOF, text, ws.HISTORY, draft.status))
+                st.download_button("下载 Markdown", text, f"{title[:40]}.md", "text/markdown",
+                                   key=f"dl_md_{draft.id}", on_click="ignore", disabled=not text.strip())
+                if draft.status != "archived":
+                    with st.popover("归档"):
+                        st.caption("归档后可在「已归档」中查看、下载和取用。")
+                        if st.button("确认归档", key=f"del_{draft.id}"):
+                            store.delete_draft(draft.id, soft=True)
+                            st.rerun()
+            if len(text) > 4000:
+                st.caption("仅预览前 4,000 字符。下载和转稿使用全文。")
+            st.text(text[:4000])
 
-    st.divider()
-    st.markdown("#### 运行日志")
-    runs = store.list_runs(limit=20)
-    if runs:
-        st.dataframe(
-            [
-                {
-                    "运行": r["id"],
-                    "类型": r["agent"],
-                    "主题": r["topic"][:40],
-                    "状态": status_label(r["status"]),
-                    "开始": _fmt_time(r["started_at"]),
-                    "统计": json.dumps(r.get("stats", {}), ensure_ascii=False)[:80],
-                }
-                for r in runs
-            ],
-            use_container_width=True,
-            hide_index=True,
-        )
-    else:
-        st.caption("暂无运行记录")
+    with st.expander("最近 20 次运行日志"):
+        runs = store.list_runs(limit=20)
+        if runs:
+            st.dataframe(
+                [
+                    {
+                        "运行": r["id"],
+                        "类型": r["agent"],
+                        "主题": r["topic"][:40],
+                        "状态": status_label(r["status"]),
+                        "开始": _fmt_time(r["started_at"]),
+                        "统计": json.dumps(r.get("stats", {}), ensure_ascii=False)[:80],
+                    }
+                    for r in runs
+                ],
+                width="stretch",
+                hide_index=True,
+            )
+        else:
+            st.caption("暂无运行记录")
 
 
 def _fmt_time(ts: float) -> str:
@@ -1546,57 +1461,44 @@ def _fmt_time(ts: float) -> str:
 
 
 def main() -> None:
+    if "--publication-final" in sys.argv and "nav" not in st.session_state:
+        from sciweaver.rendering.publication import KEY
+
+        st.session_state["nav"] = ws.LAYOUT
+        st.session_state["layout_style"] = KEY
     sidebar_brand()
     settings = get_settings()
     # 进程启动即做一次孤儿任务恢复：上次没跑完、执行器已消失的任务标成"运行中断"
     get_task_manager(settings.db_path, settings)
 
     with st.sidebar:
-        st.markdown(mode_badge(), unsafe_allow_html=True)
-        st.write("")
+        st.markdown('<div class="sw-nav-group">工作区</div>', unsafe_allow_html=True)
         nav = st.radio(
             "工作区",
-            options=[
-                "科普文章创作",
-                "微信公众号排版",
-                "知识库与风格库",
-                "模型与 API 设置",
-                "历史稿件",
-                "医学期刊编校",
-            ],
+            options=list(_SW_NAV),
             label_visibility="collapsed",
-            key="nav",
+            key="nav", on_change=ws.cancel_pending,
         )
         st.divider()
-        from sciweaver.tools.registry import build_default_toolbox
-        sources = build_default_toolbox()
-        latest = get_store().latest_run("writer") or {}
-        info = latest.get("payload", {}).get("package", {}).get("evidence") or {}
-        with st.expander("最近创作检索 · " + latest.get("topic", "")):
+        active = get_store().active_runs("writer")
+        if active:
+            st.caption("后台创作中 · " + _STAGE_LABELS.get(active[0].get("stage"), "等待下一阶段"))
+        st.markdown(mode_badge(), unsafe_allow_html=True)
+        with st.expander("创作模型与检索来源"):
+            from sciweaver.tools.registry import build_default_toolbox
+
+            sources = build_default_toolbox()
+            st.caption("可用来源　" + " · ".join(sources.get(n).source for n in sources.names()))
+            latest = get_store().latest_run("writer") or {}
+            info = ((latest.get("payload") or {}).get("package") or {}).get("evidence") or {}
             for summary in info.get("tool_summaries", []):
                 st.text(summary)
             if not info.get("tool_summaries"):
-                st.caption("暂无调用记录")
-        active_count = len(get_store().active_runs("writer"))
-        if active_count:
-            st.markdown(
-                f'<div class="sw-badge sw-badge-live" style="margin-bottom:.5rem">'
-                f'<span class="sw-dot"></span>正在运行的任务：{active_count} 个</div>',
-                unsafe_allow_html=True,
-            )
-            task = get_store().active_runs("writer")[0]
-            st.caption(
-                f"当前任务：{task.get('topic') or '（未命名）'}\n\n"
-                f"阶段：{_STAGE_LABELS.get(task.get('stage', ''), task.get('stage') or '—')}"
-            )
-        st.markdown(
-            f'<div style="font-size:.72rem;color:{MUTED};line-height:1.9">'
-            f"SciWeaver v{__version__}<br/>"
-            f"模型：{html_lib.escape(TaskModels(settings, get_store()).label())}<br/>"
-            f"已注册：{' · '.join(sources.get(n).source for n in sources.names())}"
-            f"</div>",
-            unsafe_allow_html=True,
-        )
+                st.caption("暂无检索记录")
+        st.caption(f"SciWeaver　v{__version__} · 本地工作台")
+
+    ws.retain_fields()
+    ws.pending_copy()
 
     if nav == "科普文章创作":
         page_writer()
@@ -1605,13 +1507,14 @@ def main() -> None:
     elif nav == "医学期刊编校":
         from sciweaver.ui.proofreading import render_proofreading
 
-        page_header("医学期刊编校", "编辑加工前快速筛查，按补正、核改、确认三类分流。")
-        render_proofreading()
+        page_header("医学期刊编校", "先在本地检查稿件，再按需交给 AI 复核。按行定位问题，导出编辑建议。")
+        render_proofreading(settings, get_store())
     elif nav == "知识库与风格库":
         page_knowledge()
     elif nav == "模型与 API 设置":
         from sciweaver.ui.model_settings import render_model_settings
 
+        page_header("模型与 API 设置", "管理模型、任务路由与调用成本。")
         render_model_settings(get_store())
     else:
         page_history()

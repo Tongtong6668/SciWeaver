@@ -377,7 +377,11 @@ def render_brand_theme(
         extra_options=options if options else None,
     )
     if not result.ok:
-        return result
+        # 品牌样式依赖 Node。失败时保留本地预览，同时明确标出样式已回退。
+        fallback = _fallback_result(markdown, base_theme, error=result.error)
+        if verify and not verify_oocs_fidelity(markdown, fallback.html)[0]:
+            return DoocsRenderResult(ok=False, error="备用样式未通过正文校验，请核对原稿。")
+        return fallback
 
     if verify:
         ok, missing = verify_oocs_fidelity(markdown, result.html)
