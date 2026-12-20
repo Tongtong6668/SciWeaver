@@ -201,7 +201,7 @@ def _reset():
         if k.startswith(("_guest_proof_", "guest_proof_", "desk_")):
             del state[k]
     state["desk_id"] = uuid4().hex
-    state["desk_text"] = ""
+    state["_guest_proof_detached"] = True
 
 
 def _review(text, report, stamp):
@@ -313,7 +313,7 @@ def render(text: str, client_factory):
             '<div>01　导入稿件　　 02　前置核验　　 03　逐条校对　　 04　导出报告</div></section>')
     st.caption("请先脱敏，勿上传涉密材料或患者身份信息。初筛在本站服务器完成，无需 API，不执行查重。")
     mode = st.radio("稿件来源", ["上传文档", "粘贴文本"], horizontal=True,
-                    index=1 if text.strip() else 0, key="desk_mode_"+task, label_visibility="collapsed")
+                    index=1 if text.strip() and not state.get("_guest_proof_detached") else 0, key="desk_mode_"+task, label_visibility="collapsed")
     styles = []
     with st.container(border=True):
         if mode == "上传文档":
@@ -331,11 +331,16 @@ def render(text: str, client_factory):
             with st.expander(f"已提取 {len(text)} 字符 · 核对内容"):
                 st.code(text, language=None, wrap_lines=True, height=290)
         else:
-            if "desk_text" not in state:
-                state["desk_text"] = state.get("_guest_proof_draft", text)
-            text = st.text_area("校对正文", key="desk_text", height=245, max_chars=LIMIT,
+            # Keep the shared layout editor until an explicit new task detaches it.
+            editor = "desk_text" if state.get("_guest_proof_detached") else "visitor_editor"
+            draft = "_guest_proof_draft" if editor == "desk_text" else "_draft"
+            if editor not in state:
+                state[editor] = state.get(draft, "" if editor == "desk_text" else text)
+            text = st.text_area("校对正文", key=editor, height=245, max_chars=LIMIT,
                                 placeholder="粘贴摘要、关键词、正文和参考文献，保留原有换行。")
-            state["_guest_proof_draft"] = text
+            state[draft] = text
+            if editor == "visitor_editor":
+                st.caption("当前与公众号排版共用正文。要单独校对另一篇稿件，请先新建校对任务。")
             if not text.strip():
                 return
     if len(text) > LIMIT or len(text.splitlines()) > 2500 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", text):
