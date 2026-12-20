@@ -168,19 +168,19 @@ def workspace(*, admin=""):
     if mode == _MODES[0]:
         _writer()
         return
+    if mode == _MODES[2]:
+        public_proof.render(st.session_state.get("_draft", ""), current_client)
+        return
     st.subheader("编辑稿件")
     if "visitor_editor" not in st.session_state:
         st.session_state["visitor_editor"] = st.session_state.get("_draft", "")
     text = st.text_area("正文", height=245, key="visitor_editor", max_chars=_LIMIT,
-                        placeholder="粘贴纯文本或 Markdown，排版和校稿共用这份稿件。",
+                        placeholder="粘贴纯文本或 Markdown，首次校对可带入这份稿件。",
                         label_visibility="collapsed", on_change=_save_edit)
     if len(text) > _LIMIT:
         st.warning("请将稿件分成每部分不超过 3 万字的段落。")
         return
-    if mode == _MODES[1]:
-        public_layout.render(text, current_client, admin=admin)
-    else:
-        public_proof.render(text, current_client)
+    public_layout.render(text, current_client, admin=admin)
 
 
 def run(*, admin=""):
