@@ -1,0 +1,13 @@
+{
+  "dependencies": {
+    "fflate": "^0.8.4",
+    "playwright-core": "^1.66.1",
+    "pyodide": "^314.0.8",
+    "wrangler": "^4.176.0"
+  },
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node test.mjs"
+  }
+}
