@@ -14,10 +14,29 @@ async function open(){
 }
 const empty=()=>({items:[],preferred:"",revision:0})
 let db,book=empty(),temporary=[],choices={},back="/",task=null
-try{
- db=await open()
- book=await request(db.transaction("vault").objectStore("vault").get("profiles"))||empty()
-}catch{db=null}
+// A blocked or unavailable IndexedDB must not prevent navigation.
+// Only publish a complete snapshot. After timeout keep the vault untouched.
+async function init(){
+ let expired=false,timer,connection
+ const load=async()=>{
+  connection=await open()
+  if(expired){connection.close();return}
+  connection.onversionchange=()=>connection.close()
+  const snapshot=await request(connection.transaction("vault").objectStore("vault").get("profiles"))||empty()
+  if(!Array.isArray(snapshot.items)||!snapshot.items.every(x=>x&&Object.hasOwn(providers,x.provider)&&typeof x.id==="string"))throw Error()
+  return snapshot
+ }
+ try{
+  const snapshot=await Promise.race([load(),new Promise((_,reject)=>{timer=setTimeout(reject,1800)})])
+  db=connection
+  book=snapshot
+ }catch{
+  expired=true
+  connection?.close()
+  db=null
+ }finally{clearTimeout(timer)}
+}
+await init()
 async function update(items,preferred=book.preferred){
  if(!db)throw Error("浏览器禁止本地存储，请选择仅本次使用。")
  const next={items,preferred:items.some(x=>x.id===preferred)?preferred:items[0]?.id||"",revision:book.revision+1}
@@ -104,7 +123,7 @@ export function manager({esc,bind,go,model,status}){
    '<button id="test">测试连接</button>'+(edit?'<button id="cancel">取消</button>':'')+'</div><div id="feedback" role="status"></div></section>'+
    '<section class="panel"><h2>配置记录 · '+list.length+'</h2>'+
    (list.map(card).join("")||'<p class="note">还没有配置。第一条保存到本机的配置会自动设为默认。</p>')+'</section></div>'
-  status(msg||(!db?"当前浏览器不支持本机存储，可临时使用。":""))
+  status(msg||(!db?"本机配置暂时无法读取。可临时使用，或关闭其他工作台标签后刷新重试。":""))
   let tested=null
   $("provider").onchange=()=>{
    $("model").value=providers[$("provider").value][1]

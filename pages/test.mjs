@@ -48,6 +48,21 @@ try{
  const click=id=>page.click("#"+id)
  const link=name=>page.locator('#nav a[href="/'+name+'"]').click()
  try{
+ // Simulate a returning browser with previous unversioned scripts cached.
+ const stale=[]
+ await page.route(/\/(app|profiles|zip|engine)\.js$|\/style\.css$/,route=>{
+  stale.push(route.request().url())
+  return route.fulfill({contentType:"application/javascript",body:'document.getElementById("provider").onchange=()=>{}'})
+ })
+ const delayed=await browser.newPage()
+ await delayed.addInitScript(()=>{IDBFactory.prototype.open=()=>({})})
+ await delayed.goto(origin+"/api-settings")
+ await delayed.waitForSelector("#sessionProfile",{timeout:6000})
+ assert.match(await delayed.innerText("#status"),/暂时无法读取/)
+ await delayed.click('#nav a[href="/layout"]')
+ await delayed.waitForSelector("#text")
+ await delayed.close()
+ console.log("Blocked storage fallback OK")
  await page.goto(origin)
  await page.waitForSelector(".card")
  await link("layout")
@@ -165,6 +180,7 @@ try{
  await link(x)
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
  }
- console.log("admin, mobile OK")
+ assert.deepEqual(stale,[])
+ console.log("admin, mobile and cached asset upgrade OK")
  }catch(e){console.log((await page.innerText("main")).slice(-380));throw e}
 }finally{await browser?.close();server.close()}
