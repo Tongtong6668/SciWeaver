@@ -1,9 +1,5 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SciWeaver · 科学写作工作台</title><link rel="stylesheet" href="/style.css"></head>
 <body><header><nav><a class="brand" href="/"><svg viewBox="0 0 40 40" width="34" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#08756b"/><path d="M10 10Q32 10 29 20T10 30M29 10Q7 10 10 20T29 30M13 20H26" fill="none" stroke="white" stroke-width="2.4"/></svg>SciWeaver</a>
-<div id="nav"><a href="/writer">科普创作</a><a href="/layout">公众号排版</a><a href="/proofread">稿件校对</a></div><button id="configure">模型设置</button><a href="/admin">管理</a></nav></header>
+<div id="nav"><a href="/writer">科普创作</a><a href="/layout">公众号排版</a><a href="/proofread">稿件校对</a></div><a id="configure" href="/api-settings">API 管理</a><a href="/admin">管理</a></nav></header>
 <main id="main"></main><footer>稿件仅保留在当前页面会话，刷新前请下载。请先脱敏，AI 处理会将相应内容发送给所选服务商。<button id="reset">清空会话</button></footer>
-<dialog id="settings"><form method="dialog"><h2>模型设置</h2><p>排版和基础校稿可直接使用。密钥仅保留在本页内存，请求经本站转发。</p>
-<label>服务商<select id="provider"><option value="deepseek">DeepSeek</option><option value="openai">OpenAI</option><option value="qwen">通义千问</option></select></label>
-<label>模型名称<input id="model" value="deepseek-chat" maxlength="128"></label>
-<label>个人 API Key<input id="key" type="password" autocomplete="off" maxlength="512"></label><p id="checkmsg">测试会产生一次模型请求，可能计费。</p><div class="actions"><button type="button" id="test">测试连接</button><button type="button" id="erase">清除密钥</button><button class="primary">完成</button></div></form></dialog>
 <script type="module" src="/app.js"></script></body></html>

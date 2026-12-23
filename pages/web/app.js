@@ -1,3 +1,4 @@
+import {manager} from "/profiles.js"
 import {unzipSync,zipSync,strToU8,strFromU8} from "/zip.js"
 const $=id=>document.getElementById(id), main=$("main")
 const esc=x=>String(x??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;")
@@ -23,22 +24,10 @@ async function api(path,data={}){
  if(!r.ok)throw Error(v.error||"请求失败")
  return v
 }
-function config(){
- const obj={provider:$("provider").value,key:$("key").value.trim(),model:$("model").value.trim()}
- if(!obj.key||!obj.model){$("settings").showModal();throw Error("请先完成模型设置。")}
- return obj
-}
 const model=async(c,system,text)=>(await api("model",{...c,system,text})).text
-$("provider").onchange=()=>{$("model").value={openai:"gpt-4o-mini",deepseek:"deepseek-chat",qwen:"qwen-plus"}[$("provider").value];$("key").value=""}
-$("configure").onclick=()=>$("settings").showModal()
-$("erase").onclick=()=>{$("key").value="";$("checkmsg").textContent="密钥已清除"}
-$("test").onclick=async()=>{
- $("test").disabled=true
- try{await model(config(),"只回复 OK","测试");$("checkmsg").textContent="连接成功"}
- catch(e){$("checkmsg").textContent=e.message}finally{$("test").disabled=false}
-}
-$("reset").onclick=()=>{if(confirm("清空稿件、结果和 API 密钥？"))location.replace("/")}
-function go(path){history.pushState(null,"",path);render()}
+const profiles=manager({esc,bind,go,model,status})
+$("reset").onclick=()=>{if(confirm("清空稿件、结果和临时密钥？保存到本机的配置会保留，可在 API 管理中删除。"))location.replace("/")}
+function go(path){if(path==="/api-settings")profiles.remember();history.pushState(null,"",path);render()}
 window.onpopstate=()=>render()
 document.addEventListener("click",e=>{
  const a=e.target.closest('a[href^="/"]')
@@ -53,7 +42,7 @@ function bind(id,fn){
   const b=e.currentTarget
   busy=true;b.disabled=true;status("")
   try{await fn()}catch(err){status(err.message||"处理失败，请重试")}
-  finally{busy=false;b.disabled=false}
+  finally{busy=false;b.disabled=false;const s=$("taskProfile");if(s&&s.options[0]?.hasAttribute("value"))s.disabled=false}
  }
 }
 function save(filename,data,type="text/plain;charset=utf-8"){
@@ -83,7 +72,7 @@ async function readFile(f){
 function parse(s){try{return JSON.parse(s.trim().replace(/^.{3}json\s*/i,"").replace(/^\x60{3}|\x60{3}$/g,""))}catch{throw Error("模型返回的结构不完整，已停止。请换用支持 JSON 的模型。")}}
 async function writer(d){
  if(!d.topic.trim())throw Error("请输入选题")
- const c=config()
+ const c=await profiles.config()
  status("正在载入原版写作与审核指令…")
  const p=await local("prompts")
  status("1 / 6　制定检索计划")
@@ -150,7 +139,7 @@ function entry(i){
  const fields=[field("topic","科普选题")+field("term","英文检索词（选填）")+select("size","篇幅",["短篇","中篇","长篇"])+'<p>选题与检索词将用于模型和文献检索。每次最多 7 次模型请求，可能产生费用。</p>',
  editor+select("theme","排版样式",["发表定稿","松石绿","学术蓝"])+'<details><summary>发表定稿 · 署名与原文</summary>'+field("title","公众号标题")+field("author","公众号作者")+field("url","原文链接",2048)+'<label>编校署名<textarea id="credits" placeholder="每行填写 角色｜姓名">'+esc(d.credits)+'</textarea></label></details>',
  editor+select("ethics","伦理批件",["未核验","符合要求","不适用","缺失或不匹配"])+select("submission","投稿声明",["未核验","已核验","发现重复投稿或发表线索"])+'<div class="pair">'+field("similarity","复制比 %",5,"number")+field("limit","编辑部上限 %",5,"number")+'</div><small>按已有检测报告填写，此处不执行查重。</small>'][i]
- main.innerHTML='<div class="num">智能体　0'+(i+1)+'</div><h1>'+names[i]+'</h1><div class="split">'+panel(fields+actions(button("run",["检索文献并创作","生成排版预览","开始编校初筛"][i],"primary"),results[i]?button("again","查看上次结果"):"")+'<div id="status" role="status"></div>')+panel('<h3>工作说明</h3><p>'+desc[i]+'</p><small>'+(i?"基础处理无需密钥。首次使用会下载本地处理组件。":"请先在右上角设置模型。审核以检索到的文献摘要为限，发布前须核对原文。")+'</small>')+'</div>'
+ main.innerHTML='<div class="num">智能体　0'+(i+1)+'</div><h1>'+names[i]+'</h1><div class="split">'+panel(fields+(i===0?profiles.picker(i):"")+actions(button("run",["检索文献并创作","生成排版预览","开始编校初筛"][i],"primary"),results[i]?button("again","查看上次结果"):"")+'<div id="status" role="status"></div>')+panel('<h3>工作说明</h3><p>'+desc[i]+'</p><small>'+(i?"基础处理无需密钥。首次使用会下载本地处理组件。":"可从 API 管理中选择已保存的配置。审核以检索到的文献摘要为限，发布前须核对原文。")+'</small>')+'</div>'
  for(const k in d)if($(k))$(k).oninput=e=>d[k]=e.target.value
  if(i)$("file").onchange=async e=>{
   try{const text=await readFile(e.target.files[0]);if(!text.trim()||text.length>30000)throw Error("文字为空或超过 3 万字符");$("text").value=d.text=text;status("导入成功")}catch(err){status(err.message)}
@@ -167,7 +156,7 @@ function entry(i){
 }
 async function aiProof(r){
  if(r.paused||!confirm("将把带行号的全文发送给所选模型，可能计费。已确认脱敏并同意发送吗？"))return
- const c=config(),p=await local("prompts"),lines=r.text.split("\n")
+ const c=await profiles.config(),p=await local("prompts"),lines=r.text.split("\n")
  const groups=[[]]
  lines.forEach((text,i)=>{
  if(text.length>6000)throw Error("单行过长，请分段")
@@ -203,7 +192,7 @@ function output(i){
  tools=actions(button("txt","下载报告","primary"),wordButton,r.paused?"":button("review","AI 复核全文"))
  body='<p class="note">'+(r.paused?"已暂停校对，请先核实前置风险。":"规则初筛 "+r.rows.length+" 项"+(r.ai?" · AI 复核 "+r.ai.length+" 项":"")+" · 仍须人工确认")+'</p>'+rows.map((x,n)=>'<div class="issue"><strong>'+esc(x.grade+" · "+x.item)+'</strong> '+(x.line?"第 "+x.line+" 行":"")+'<p>'+esc(x.excerpt)+'</p>'+esc(x.action)+'<select aria-label="处理意见 '+(n+1)+'" data-n="'+n+'">'+["待核","已核对","询问作者","误报"].map(k=>'<option '+(r.decisions[n]===k?"selected":"")+'>'+k+'</option>').join("")+'</select></div>').join("")+'<details><summary>完整初筛报告与人工清单</summary><pre>'+esc(r.report)+'</pre></details>'
  }
- main.innerHTML='<p><a href="/'+routes[i]+'">← 返回'+names[i]+'</a></p><h1>'+titles[i]+'</h1>'+tools+'<div id="status" role="status"></div>'+panel(body)
+ main.innerHTML='<p><a href="/'+routes[i]+'">← 返回'+names[i]+'</a></p><h1>'+titles[i]+'</h1>'+(i===1||i===2&&!r.paused?profiles.picker(i):"")+tools+'<div id="status" role="status"></div>'+panel(body)
  main.querySelectorAll("[data-n]").forEach(x=>x.onchange=()=>r.decisions[x.dataset.n]=x.value)
  bind("md",()=>save("初稿.md",r.text));bind("txt",()=>save("校对报告.txt",report()))
  bind("word",()=>save(titles[i]+".docx",word(i===2?report():r.text),"application/vnd.openxmlformats-officedocument.wordprocessingml.document"))
@@ -213,7 +202,7 @@ function output(i){
  bind("review",()=>aiProof(r))
  bind("advice",async()=>{
  if(!confirm("将发送正文摘录给模型并产生 API 费用，继续吗？"))return
- const c=config(),p=await local("prompts")
+ const c=await profiles.config(),p=await local("prompts")
  status("正在分析排版…")
  r.advice=await model(c,p.SEMANTIC_LAYOUT_SYSTEM,r.text.slice(0,6000))
  go("/layout/result")
@@ -242,7 +231,9 @@ async function admin(){
 function render(){
  const [r,kind]=location.pathname.split("/").slice(1),i=routes.indexOf(r)
  document.querySelectorAll("#nav a").forEach(a=>a.classList.toggle("active",a.pathname==="/"+r))
- if(i>=0)kind==="result"?output(i):entry(i)
+ $("configure").classList.toggle("active",r==="api-settings")
+ if(r==="api-settings")profiles.render()
+ else if(i>=0)kind==="result"?output(i):entry(i)
  else if(r==="admin")admin()
  else main.innerHTML=home()+actions(...results.map((x,i)=>x?'<a href="/'+routes[i]+'/result">查看'+titles[i]+' →</a>':""))
  window.scrollTo(0,0)
