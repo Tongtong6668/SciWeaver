@@ -65,7 +65,7 @@ const server=createServer(async(req,res)=>{
  }
  const f="dist"+new URL(req.url,origin).pathname
  const file=req.url.includes(".")&&existsSync(f)?f:"dist/index.html"
- res.setHeader("content-type",({js:"text/javascript",mjs:"text/javascript",wasm:"application/wasm",html:"text/html",json:"application/json"})[file.split(".").pop()]||"application/octet-stream")
+ res.setHeader("content-type",({css:"text/css",js:"text/javascript",mjs:"text/javascript",wasm:"application/wasm",html:"text/html",json:"application/json"})[file.split(".").pop()]||"application/octet-stream")
  res.setHeader("Content-Security-Policy",readFileSync("web/_headers","utf8").split("Content-Security-Policy: ")[1].trim())
  res.end(readFileSync(file))
 })
@@ -155,6 +155,8 @@ try{
  await click("saveProfile")
  await page.waitForSelector("#edit0")
  await page.selectOption("#provider","openai")
+ assert.match(await page.innerText("#openaiHelp"),/API 单独计费/)
+ assert.equal(await page.getAttribute("#openaiHelp a","href"),"https://platform.openai.com/api-keys")
  await page.fill("#profileName","复核")
  await page.fill("#key","demo-secret-two")
  await click("saveProfile")
@@ -212,6 +214,7 @@ try{
  assert(!log.includes("demo-secret"))
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
  const downloadLog=page.waitForEvent("download")
+ await click("showLog")
  await click("exportLog")
  const logFile=readFileSync(await (await downloadLog).path(),"utf8")
  assert(logFile.includes("示例证据")&&!logFile.includes("demo-secret"))
@@ -379,6 +382,86 @@ try{
  })
  assert(privateRecords)
  console.log("AI preflight, suggestion cards and encrypted replay OK")
+ // Match evidence to the source excerpt before writing, and let the reviewer see every record.
+ const caseRefs=["First label lists one portion.","A different subject altogether.","This package contains two portions."].map((abstract,i)=>({abstract,title:"Example "+(i+1),id:String(i+1)}))
+ await page.route("**/api/search",r=>r.fulfill({json:caseRefs}),{times:1})
+ const mockEvidence={claims:caseRefs.map((x,i)=>({claim:"核对份量",reference_index:i+1,excerpt:x.abstract,relevance:i===1?"unrelated":"direct"}))}
+ mockEvidence.claims.push({claim:"未定位",reference_index:2,excerpt:"These words do not occur in the second source.",relevance:"direct"})
+ const original="# 看标签要留意什么？\n\n两袋点心写着不同的数字[2]。\n\n实验研究显示，代谢活化、氧化应激和生物标志物变化存在关联[1]。"
+ const current="# 同样一袋点心，怎么比？\n\n你拿起两袋点心，**翻到背面**看标签[1]。\n\n## 一袋就是一份吗？\n\n包装上写着两份[3]。\n\n先看看份量。\n\n先看看份量。"
+ const edits=[
+  {type:"语言",severity:"medium",quote:"翻到背面看标签[1]",fix:"直接说看哪里。",detail:"措辞可精简。"},
+  {type:"排版与表达",severity:"medium",quote:"翻到背面看标签[1]",fix:"直接说看哪里。",detail:"措辞可精简。"},
+  {type:"支撑",severity:"high",quote:"包装上写着两份[3]。",fix:"请核对包装规格。",detail:"核对原始标签。"},
+  {type:"语言",severity:"medium",quote:"先看看份量。",fix:"避免重复。",detail:"两段相同。"},
+  {type:"语言",severity:"medium",quote:"这一项……另一项",fix:"<b>请核对</b>",detail:"无法定位。"}
+ ]
+ const reviewCase={...approval,issues:edits,verdict:"needs_revision",summary:"所有引文均能对应。"}
+ const startCase=calls.length
+ replies.push('[{"query":"demo"}]',JSON.stringify(mockEvidence),'{"sections":[]}',original,JSON.stringify(approval),current,JSON.stringify(reviewCase))
+ await link("writer")
+ await page.fill("#topic","对照阅读示例")
+ await click("run")
+ await page.waitForSelector(".draft-review")
+ const requests=calls.slice(startCase)
+ assert.equal(requests.length,7)
+ for(const n of [3,5])assert.deepEqual(JSON.parse(requests[n].text).sources.map(x=>x.no),[1,3])
+ for(const n of [4,6])assert.equal(JSON.parse(requests[n].text).sources.length,3)
+ const firstReview=JSON.parse(requests[5].text).review
+ assert(firstReview.issues.some(x=>x.detail.includes("专业名词")))
+ assert(firstReview.issues.some(x=>x.severity==="high"&&x.detail.includes("[2]")))
+ assert.equal(firstReview.verdict,"needs_revision")
+ const where=async selector=>page.locator(selector).boundingBox()
+ const sourcePos=await where(".draft-review .source"),notesPos=await where(".draft-review .suggestions")
+ assert(sourcePos.x+sourcePos.width<notesPos.x)
+ assert.equal(await page.locator(".comments .issue").count(),4)
+ assert.equal(await page.locator('.comments [data-match="0"]').count(),2)
+ assert.equal(await page.locator('.comments .issue b').count(),0)
+ assert.doesNotMatch(await page.textContent(".suggestions"),/引文均能对应/)
+ assert.equal(await page.locator(".comments .issue").first().getAttribute("data-match"),"4")
+ await page.locator('.reading [data-line="2"] strong').hover()
+ assert.match(await page.innerText(".issue.linked"),/说看哪里/)
+ assert.equal(await page.innerText(".reading strong mark"),"翻到背面")
+ assert.equal(await page.innerText(".reading sup mark"),"[1]")
+ await page.locator('.comments .issue[data-match="4"]').hover()
+ assert.match(await page.innerText(".reading .linked"),/两份/)
+ await click("showLog")
+ assert(await page.isVisible("#exportLog"))
+ await page.locator('.reading [data-line="2"]').click()
+ assert(await page.isVisible(".suggestions"))
+ await click("firstDraft")
+ assert.match(await page.innerText(".reading"),/代谢活化/)
+ assert.match(await page.innerText(".suggestions"),/写作资料/)
+ const firstDownload=page.waitForEvent("download")
+ await click("md")
+ assert.match(readFileSync(await (await firstDownload).path(),"utf8"),/写着不同的数字/)
+ await click("latestDraft")
+ assert.doesNotMatch(await page.innerText(".reading"),/代谢活化/)
+ await page.reload()
+ await page.waitForSelector(".draft-review")
+ await page.setViewportSize({width:375,height:812})
+ await page.locator('.reading [data-line="4"]').click()
+ assert.match(await page.innerText(".issue.linked"),/包装规格/)
+ assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+ await click("firstDraft")
+ assert.match(await page.innerText(".reading"),/代谢活化/)
+ assert.equal(calls.length,startCase+7)
+ const originalWord=page.waitForEvent("download")
+ await click("word")
+ const firstDoc=await originalWord
+ assert.equal(firstDoc.suggestedFilename(),"初稿.docx")
+ await click("to1")
+ assert.match(await page.inputValue("#text"),/代谢活化/)
+ await page.setInputFiles("#file",{name:"sample.docx",mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",buffer:readFileSync(await firstDoc.path())})
+ await page.getByText("导入成功").waitFor()
+ assert.match(await page.inputValue("#text"),/代谢活化/)
+ await page.goBack()
+ await page.waitForSelector("#latestDraft")
+ await click("to2")
+ assert.match(await page.inputValue("#text"),/翻到背面/)
+ assert.doesNotMatch(await page.inputValue("#text"),/代谢活化/)
+ console.log("Source selection, writing quality checks, linked review, both draft versions and export OK")
+ await page.setViewportSize({width:1440,height:960})
  await link("proofread")
  assert.equal(await page.isChecked("#keep"),false)
  await page.check("#keep")

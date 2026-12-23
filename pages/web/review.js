@@ -1,7 +1,7 @@
 const esc=x=>String(x??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;")
 const plain=x=>typeof x==="string"?x.trim():""
 export const editorial="按手机阅读场景检查标题是否具体、开头是否直接回答、上下段是否衔接、长段能否拆分、同层级的做法是否方便扫读、措辞是否自然。避免生硬转场和论文点评。保留数字、单位、条件、证据强度、引文、文献和编号层级。只提出具体且必要的修改，不虚构事实或原句。"
-export const reviewFormat=editorial+' 在原有科学审核 JSON 中追加 layout_advice 对象，结构为 {"reading_path":"一句话概括阅读顺序","rhythm":"一句具体分段建议或节奏评价","text_edits":[{"current":"正文里可逐字找到的原句","suggestion":"可直接替换的改句","reason":"简短说明"}]}。最多五条，确实需要改才列入 text_edits，否则为空数组。没有科学阻断且有必要修改时返回 needs_revision，科学性 blocked 优先。'
+export const reviewFormat=editorial+' 在原有科学审核 JSON 中追加 layout_advice 对象，结构为 {"reading_path":"一句话概括阅读顺序","rhythm":"一句具体分段建议或节奏评价","text_edits":[{"current":"正文里可逐字找到的原句","suggestion":"可直接替换的改句","reason":"简短说明"}]}。最多五条，确实需要改才列入 text_edits，否则为空数组。不要把 issues 中已指出的同一问题重复写进 text_edits。不得借排版建议调整引文归属或数字。没有科学阻断且有必要修改时返回 needs_revision，科学性 blocked 优先。'
 export function normalizeAdvice(raw){
  let value=raw
  if(typeof value==="string"){
@@ -28,7 +28,11 @@ export function withAdvice(review,article){
  const advice=normalizeAdvice(review?.layout_advice)
  if(!advice||!Array.isArray(review?.issues))return review
  advice.edits=advice.edits.filter(x=>article.includes(x.current))
- const added=advice.edits.filter(x=>!review.issues.some(v=>v?.quote===x.current&&v.fix===x.suggestion))
+ const added=advice.edits.filter(x=>!review.issues.some(v=>{
+  const q=plain(v?.quote)
+  return q&&(q===x.current||q.length>=8&&(x.current.includes(q)||q.includes(x.current)))&&
+   (v.fix===x.suggestion||v.severity==="high"||/支撑|引用|文献|引文/.test(v.type))
+ }))
   .map(x=>({type:"排版与表达",severity:"medium",quote:x.current,detail:x.reason,fix:x.suggestion}))
  const revise=advice.edits.length>0&&review.verdict==="pass"
  return {...review,layout_advice:undefined,advice,issues:[...review.issues,...added],
@@ -50,15 +54,131 @@ export function adviceView(a,text){
  return '<div class="advice-body">'+(a.note?'<p>'+esc(a.note)+'</p>':"")+
   pair("阅读顺序",a.path)+pair("段落节奏",a.rhythm)+cards+(!cards&&!a.note?'<p class="muted">没有需要逐句修改的建议。</p>':"")+'</div>'
 }
-export function reviewView(r){
+// Match quotes against visible text, ignoring emphasis, whitespace and quote marks.
+// A partial or repeated passage must not silently jump to the wrong paragraph.
+function compact(s){
+ return s.replace(/[\s*“”「」]/g,"")
+}
+function indexParagraph(el){
+ const raw=el.textContent,map=[]
+ for(let i=0;i<raw.length;i++)if(compact(raw[i]))map.push(i)
+ return {el,map,text:compact(raw),spans:[]}
+}
+function locate(lines,quote){
+ const key=compact(quote.replace(/^#{1,6}\s+/,""))
+ if(!key.replace(/\[\d+\]/g,"")||/……|\.\.\./.test(key))return null
+ let hit
+ for(const [i,line] of lines.entries()){
+  if(key.length<4&&line.text!==key)continue
+  const start=line.text.indexOf(key)
+  if(start<0)continue
+  if(hit||start!==line.text.lastIndexOf(key))return null
+  hit={n:i+1,start:line.map[start],end:line.map[start+key.length-1]+1}
+ }
+ return hit
+}
+// Mark the matching text without breaking bold text, inline references or headings.
+function highlight(line,n){
+ if(!line.spans.length)return
+ const el=line.el
+ el.dataset.line=n
+ el.classList.add("has-note")
+ el.tabIndex=0
+ el.title="查看第 "+n+" 段的审核建议"
+ const walk=document.createTreeWalker(el,NodeFilter.SHOW_TEXT)
+ const nodes=[]
+ while(walk.nextNode())nodes.push(walk.currentNode)
+ let pos=0
+ const spans=line.spans.sort((a,b)=>a.start-b.start)
+ for(const node of nodes){
+  const raw=node.data,out=document.createDocumentFragment()
+  let prev=0
+  for(const span of spans){
+   const start=Math.max(prev,span.start-pos),end=Math.min(raw.length,span.end-pos)
+   if(end<=start)continue
+   if(start>prev)out.append(raw.slice(prev,start))
+   const mark=document.createElement("mark")
+   mark.textContent=raw.slice(start,end)
+   out.append(mark)
+   prev=end
+  }
+  if(prev){out.append(raw.slice(prev));node.replaceWith(out)}
+  pos+=raw.length
+ }
+}
+function groupIssues(lines,issues){
+ const groups=[]
+ for(const item of issues.filter(Boolean)){
+  const quote=plain(item.quote),hit=locate(lines,quote)
+  if(hit)lines[hit.n-1].spans.push(hit)
+  const prev=groups.find(g=>hit&&g.hit?g.n===hit.n&&hit.start<g.hit.end&&hit.end>g.hit.start:
+    quote&&quote===plain(g.items[0].quote))
+  if(!prev)groups.push({n:hit?.n||0,hit,items:[item]})
+  else if(!prev.items.some(x=>x.type===item.type&&x.fix===item.fix&&x.detail===item.detail))prev.items.push(item)
+ }
+ const rank=x=>x.severity==="high"?0:x.type==="排版与表达"?2:1
+ for(const g of groups)g.items.sort((a,b)=>rank(a)-rank(b))
+ return groups.sort((a,b)=>Number(b.items[0].severity==="high")-Number(a.items[0].severity==="high")||(a.n||Infinity)-(b.n||Infinity))
+}
+function draftCard({items,n},i){
+ const [x,...more]=items
+ const priority=x.severity==="high"
+ const type=plain(x.type)||"审稿意见"
+ const extra=more.filter(v=>v.fix!==x.fix||v.detail!==x.detail)
+ const quote=plain(x.quote)
+ return '<article class="issue'+(priority?' priority':'')+'" data-match="'+n+'" '+(n?'tabindex="0"':'')+'>'+
+  '<div class="issue-meta"><span class="grade grade-'+(priority?'A':'C')+'">'+(i+1)+' · '+esc(type)+(priority?'　重点核实':'')+'</span>'+
+  (n?'<button class="jump" data-jump="'+n+'">第 '+n+' 段 ↗</button>':'<small>'+(!quote||quote.startsWith("正文约")?'全文':'未定位，请核对原句')+'</small>')+'</div>'+
+  (quote?'<p class="snippet">'+esc(quote)+'</p>':"")+
+  pair("建议",plain(x.fix),"after")+pair("原因",plain(x.detail))+
+  (extra.length?'<details class="related"><summary>同一处的其他意见 · '+extra.length+'</summary>'+
+    extra.map(v=>pair(plain(v.type)||"补充",plain(v.fix),"after")+pair("原因",plain(v.detail))).join("")+'</details>':"")+'</article>'
+}
+function overview(r){
  const v=r.review,c=v.citation_check
  const ids=nums=>Array.isArray(nums)?nums.filter(Number.isInteger).map(n=>"["+n+"]").join(" "):""
- const report=v.issues.map((x,i)=>suggestion({label:(i+1)+" · "+(plain(x.type)||"审稿意见")+(x.severity==="high"?"　重点核实":""),current:plain(x.quote),suggestion:plain(x.fix),reason:plain(x.detail)},i)).join("")
- return '<details class="audit" '+(r.ok?"":"open")+'><summary>科学性审核与引文检查 · '+v.issues.length+' 项</summary>'+
+ const used=[...new Set([...r.article.matchAll(/\[(\d+)\]/g)].map(m=>Number(m[1])))]
+ const caution=v.issues.some(x=>x?.severity==="high"||/支撑|引用|文献|引文/.test(x?.type))
+ const summary=caution?"请逐项核对原文和参考文献，尤其留意研究对象、接触条件和结论是否一致。":plain(v.summary)
+ return '<details class="audit"><summary>审核概况与引文 · 已引 '+used.length+' 篇</summary>'+
   (r.valid?"":'<p class="warn">引文编号缺失或无效，请核实。</p>')+
-  '<p>'+esc(plain(v.summary))+'</p>'+pair("已引文献",ids(c?.referenced))+pair("缺失编号",ids(c?.missing))+pair("未引文献",ids(c?.unused))+
-  (v.advice?pair("阅读顺序",v.advice.path)+pair("段落节奏",v.advice.rhythm):"")+report+'</details>'+
-  (r.initial?'<details class="audit"><summary>回看改稿前的 AI 建议</summary>'+adviceView(r.initial,r.before)+'</details>':"")
+  '<p>'+esc(summary)+'</p>'+pair("已引文献",ids(used))+pair("缺失编号",ids(c?.missing))+pair("未引文献",ids(c?.unused))+
+  (v.advice?pair("阅读顺序",v.advice.path)+pair("段落节奏",v.advice.rhythm):"")+'</details>'
+}
+export function reviewView(r,reading,history,version,count){
+ const old=r.initial&&r.before&&(r.initial.path||r.initial.rhythm||r.initial.edits?.length)?
+  '<details class="audit"><summary>旧记录 · 改稿前的排版建议</summary>'+adviceView(r.initial,r.before)+'</details>':""
+ return '<div class="writing draft-review"><div class="compare">'+
+  '<section class="panel"><div class="pane-title">'+version+'<small>正文约 '+count+' 字</small></div>'+
+  '<p class="hint">悬停或点选标记段落，查看对应建议。</p>'+
+  '<div class="scroll-pane source" tabindex="0" aria-label="科普稿件">'+reading+
+  '<details class="sources"><summary>参考文献</summary><pre>'+esc(r.bibliography)+'</pre></details></div></section>'+
+  '<section class="panel"><div class="pane-title"><div class="switcher"><button id="showNotes" aria-pressed="true">审核建议</button>'+
+  '<button id="showLog" aria-pressed="false">创作记录</button></div><small id="matchInfo"></small></div>'+
+  '<p class="hint" id="noteHelp">点击段号回到原文。仅核对检索到的摘要，请复核全文。</p>'+
+  '<div class="scroll-pane suggestions" tabindex="0" aria-label="科学性审核与引文检查"><div class="comments"></div>'+
+  overview(r)+old+'</div><div id="draftLog" hidden>'+history+'</div></section></div></div>'
+}
+export function linkReview(root,r){
+ const lines=[...root.querySelectorAll(".reading > *")].map(indexParagraph)
+ const groups=groupIssues(lines,r.review.issues)
+ lines.forEach((line,i)=>highlight(line,i+1))
+ const find=s=>root.querySelector(s)
+ const high=groups.filter(g=>g.items[0].severity==="high").length
+ const notes=find("#showNotes"),log=find("#showLog")
+ notes.textContent+=" · "+groups.length
+ find("#matchInfo").textContent=high?"重点核实 "+high+" 处":""
+ find(".comments").innerHTML=groups.map(draftCard).join("")||
+  '<p class="empty">'+(r.ok?"本轮没有逐条修改建议，仍请核对原文。":"请先核对下方的审核概况和引文。")+'</p>'
+ function showLog(on){
+  notes.setAttribute("aria-pressed",String(!on))
+  log.setAttribute("aria-pressed",String(on))
+  find("#draftLog").hidden=!on
+  find("#noteHelp").hidden=find(".suggestions").hidden=find("#matchInfo").hidden=on
+ }
+ notes.onclick=()=>showLog(false)
+ log.onclick=()=>showLog(true)
+ linkProof(root,()=>showLog(false))
 }
 
 const decisions=["待核","已核对","询问作者","误报"]
@@ -110,8 +230,9 @@ export function proofView(r,rows){
   (!rows.length?'<p>未检出问题，请继续人工核对。</p>':"")+
   '</div></section></div><details class="panel checklist"><summary>完整初筛报告与人工清单</summary><pre>'+esc(r.report)+'</pre></details>'
 }
-export function linkProof(root){
+export function linkProof(root,showNotes=null){
  const left=root.querySelector(".source"),right=root.querySelector(".suggestions")
+ const lines=showNotes?left.querySelector(".reading").children:left.children
  const index=new Map()
  for(const card of right.querySelectorAll(".issue")){
   const n=Number(card.dataset.match)
@@ -121,12 +242,13 @@ export function linkProof(root){
  }
  let current=[]
  function show(n,origin,explicit=false){
-  const line=left.children[n-1],cards=index.get(n)
+  const line=lines[n-1],cards=index.get(n)
   if(!cards||!line)return
+  if(showNotes&&right.hidden){if(!explicit)return;showNotes()}
   current.forEach(e=>e.classList.remove("linked"))
   current=[line,...cards]
   current.forEach(e=>e.classList.add("linked"))
-  root.querySelector("#matchInfo").textContent="第 "+n+" 行 · "+cards.length+" 项建议"
+  root.querySelector("#matchInfo").textContent="第 "+n+(showNotes?" 段 · ":" 行 · ")+cards.length+" 项建议"
   const pane=origin===left?right:left,target=origin===left?cards[0]:line
   const area=pane.getBoundingClientRect(),box=target.getBoundingClientRect()
   if(box.top<area.top||box.bottom>area.bottom||explicit)pane.scrollTop+=box.top-area.top-8
@@ -140,7 +262,7 @@ export function linkProof(root){
   }
   pane.addEventListener("mouseover",e=>{if(matchMedia("(hover:hover)").matches)activate(e)})
   pane.addEventListener("focusin",e=>activate(e))
-  pane.addEventListener("click",e=>{if(!e.target.closest("select,label"))activate(e,true)})
+  pane.addEventListener("click",e=>{if(!e.target.closest("select,label,details,a"))activate(e,true)})
   pane.addEventListener("keydown",e=>{
    if((e.key==="Enter"||e.key===" ")&&e.target.matches(".has-note,.issue")){e.preventDefault();activate(e,true)}
   })

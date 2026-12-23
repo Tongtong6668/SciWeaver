@@ -121,6 +121,7 @@ export function manager({esc,bind,go,model,status}){
    '<div class="api-grid"><section class="panel"><h2>'+(edit?'编辑配置':'新增配置')+'</h2>'+
    '<label>配置名称<input id="profileName" maxlength="40" placeholder="例如，文献初稿" value="'+esc(draft.name)+'"></label>'+
    '<label>服务商<select id="provider">'+Object.entries(providers).map(([k,v])=>'<option value="'+k+'" '+(k===draft.provider?'selected':'')+'>'+v[0]+'</option>').join("")+'</select></label>'+
+   '<div id="openaiHelp" '+(draft.provider==="openai"?"":"hidden")+'>使用自己的 <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">OpenAI API Key</a>。API 单独计费，ChatGPT 订阅不抵扣本次调用。可填写账户可用的 Chat Completions 模型，例如 gpt-5.4-mini。请勿填写 ChatGPT 密码。</div>'+
    '<label>模型名称<input id="model" maxlength="128" value="'+esc(activeModel(draft))+'"></label>'+
    '<label>个人 API Key<input type="password" autocomplete="off" spellcheck="false" id="key" maxlength="512" placeholder="'+(edit?'留空保留原密钥':'粘贴服务商提供的密钥')+'"></label>'+
    '<small>本机保存会加密密钥。能使用此浏览器配置文件的人也能调用它，共用设备请选择仅本次使用。'+testing+'</small>'+
@@ -132,6 +133,7 @@ export function manager({esc,bind,go,model,status}){
   status(msg||(!db?"本机配置暂时无法读取。可临时使用，或关闭其他工作台标签后刷新重试。":""))
   let tested=null
   $("provider").onchange=()=>{
+   $("openaiHelp").hidden=$("provider").value!=="openai"
    $("model").value=providers[$("provider").value][1]
    $("key").value=""
    $("key").placeholder=edit&&edit.provider===$("provider").value?"留空保留原密钥":"请填写所选服务商的密钥"
