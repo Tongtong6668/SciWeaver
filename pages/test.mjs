@@ -234,13 +234,13 @@ try{
  await page.getByText(/AI 复核 0 项/).waitFor()
  assert.equal(calls.at(-1).key,"demo-secret-one")
  // Exercise a draft that passes source review but still reads like a review article.
- const testDraft=async (draft,verdict="pass",revision)=>{
+ const testDraft=async (draft,verdict="pass",revision,size="短篇",plan=[{query:"demo topic"}],outline={sections:[{heading:"示例"}]})=>{
   const report=JSON.stringify({verdict,issues:[],citation_check:{missing:[]}})
   const before=calls.length
-  replies.push('[{"query":"demo topic"}]','{"claims":[{"claim":"测试","reference_index":1}]}','{"sections":[{"heading":"示例"}]}',draft,report)
+  replies.push(JSON.stringify(plan),'{"claims":[{"claim":"测试","reference_index":1}]}',JSON.stringify(outline),draft,report)
   if(revision)replies.push(revision,report)
   await link("writer")
-  await page.selectOption("#size","短篇")
+  await page.selectOption("#size",size)
   await click("run")
   await page.waitForSelector(".reading")
   assert.equal(replies.length,0)
@@ -272,6 +272,54 @@ try{
  assert.equal((await testDraft("# 示例\n这些结果来自同时接触多种物质的工人，无法确定是哪一种单独造成了变化[1]。")).length,5)
  assert.match(await page.innerText(".note"),/未发现阻断项/)
  console.log("Plain-language editing, citation display, blocked review and call limits OK")
+ // The sample belongs to the writing prompts, not to retrieval or evidence.
+ const sample="听说苯会致癌，加油时闻到汽油味，要紧吗？"
+ const angle="拿起两包饼干，应该比较哪一行？"
+ const opening={scene:"你把两包饼干翻到背面。",question:angle,answer:"先核对两张表的计量单位。",evidence_refs:["E1"]}
+ const plan=[{query:"food labels",purpose:angle}]
+ const outline={title:"两袋饼干，哪袋更甜？",opening,sections:[{heading:"两张表写的份量一样吗？"}]}
+ const styleRun=async(topic,size,draft,next,verdict="pass")=>{
+  await link("writer")
+  await page.fill("#topic",topic)
+  assert.match(await page.textContent(".audit"),/生活场景与读者追问/)
+  const result=await testDraft(draft,verdict,next,size,...(topic==="食品标签"?[plan,outline]:[]))
+  for(const i of [0,1,4,6]){
+   if(!result[i])continue
+   assert(!result[i].system.includes("加油站"))
+  }
+  for(const i of [2,3,5]){
+   if(!result[i])continue
+   const req=result[i]
+   assert(req.system.includes(sample)&&req.system.includes("刚挂好油枪"))
+   assert(req.system.includes("不为凑数")&&req.system.includes("实际成稿必须按要求标注"))
+   const data=JSON.parse(req.text)
+   assert.equal(data.size,size)
+   assert(!JSON.stringify(data.sources||[]).includes("加油站"))
+  }
+  assert.match(result[4].system,/论文式标题/)
+  return result
+ }
+ const labels="# 两袋饼干，该比哪一行？\n你把两包饼干翻到背面。先核对两张表的计量单位[1]。\n## 每份有多少？\n再看包装上标的是几份[2]。"
+ const essay="# 食品标签研究进展\n近年来，食品标签受到广泛关注[1]。\n## 流行病学证据\n这是模拟资料[2]。"
+ const labelCalls=await styleRun("食品标签","中篇",essay,labels)
+ assert.equal(labelCalls.length,7)
+ assert.deepEqual(JSON.parse(labelCalls[2].text).readerQuestions,[angle])
+ assert.equal(JSON.parse(labelCalls[5].text).review.issues.length,3)
+ assert((await page.textContent("#history")).includes(opening.scene))
+ assert((await page.textContent("#history")).includes(opening.answer))
+ assert(!(await page.textContent(".reading")).includes("加油站"))
+ assert.match(await page.innerText(".note"),/未发现阻断项/)
+ const audio="# 地铁上听不清，要把耳机调响吗？\n车门一关，耳机里的声音就听不清了[1]。\n## 能听清就行吗？\n示例回答[2]。"
+ const copy="# 耳机怎么选？\n车开进加油站，刚摇下车窗，一股汽油味就飘了进来。[1]"
+ const audioCalls=await styleRun("耳机音量","长篇",copy,audio)
+ assert.match(JSON.parse(audioCalls[5].text).review.issues[0].detail,/与参考范文重复/)
+ assert.equal((await styleRun("耳机音量","短篇",audio)).length,5)
+ assert.equal((await styleRun("食品标签","短篇",essay,undefined,"blocked")).length,5)
+ assert.match(await page.innerText(".note"),/待核实/)
+ const flat="# 包装怎么读？\n## 背景\n示例[1]。\n## 选购\n示例[1]。\n## 总结\n示例[2]。"
+ assert.equal((await styleRun("食品标签","短篇",flat,flat)).length,7)
+ assert.match(await page.innerText(".note"),/待核实/)
+ console.log("Benzene style example, scenario plan, independent sources, three lengths, revision and safeguards OK")
  // Both editorial passes run inside the existing seven-call budget.
  assert.match(edited[3].system,/手机阅读/)
  assert.match(edited[4].system,/layout_advice/)
