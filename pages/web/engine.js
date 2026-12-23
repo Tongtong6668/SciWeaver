@@ -2,7 +2,7 @@ import {loadPyodide} from "./runtime/pyodide.mjs"
 const ready=(async()=>{
  const py=await loadPyodide({indexURL:new URL("./runtime/",location.href).href})
  for(const name of ["proofreader","publication","prompts","ai_proofreader"]){
-   const res=await fetch("./runtime/"+name+".py")
+   const res=await fetch("./runtime/"+name+".py"+(name==="prompts"?"?v=__PROMPT_VERSION__":""))
    if(!res.ok)throw Error()
    py.FS.writeFile(name+".py",await res.text())
  }

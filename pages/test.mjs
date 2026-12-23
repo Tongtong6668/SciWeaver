@@ -63,7 +63,7 @@ const server=createServer(async(req,res)=>{
   const response=await query(action,JSON.parse(body),req.headers.cookie)
   res.writeHead(response.status,Object.fromEntries(response.headers));res.end(await response.text());return
  }
- const f="dist"+req.url
+ const f="dist"+new URL(req.url,origin).pathname
  const file=req.url.includes(".")&&existsSync(f)?f:"dist/index.html"
  res.setHeader("content-type",({js:"text/javascript",mjs:"text/javascript",wasm:"application/wasm",html:"text/html",json:"application/json"})[file.split(".").pop()]||"application/octet-stream")
  res.setHeader("Content-Security-Policy",readFileSync("web/_headers","utf8").split("Content-Security-Policy: ")[1].trim())
@@ -220,6 +220,45 @@ try{
  await click("review")
  await page.getByText(/AI 复核 0 项/).waitFor()
  assert.equal(calls.at(-1).key,"demo-secret-one")
+ // Exercise a draft that passes source review but still reads like a review article.
+ const testDraft=async (draft,verdict="pass",revision)=>{
+  const report=JSON.stringify({verdict,issues:[],citation_check:{missing:[]}})
+  const before=calls.length
+  replies.push('[{"query":"demo topic"}]','{"claims":[{"claim":"测试","reference_index":1}]}','{"sections":[{"heading":"示例"}]}',draft,report)
+  if(revision)replies.push(revision,report)
+  await link("writer")
+  await page.selectOption("#size","短篇")
+  await click("run")
+  await page.waitForSelector(".reading")
+  assert.equal(replies.length,0)
+  return calls.slice(before)
+ }
+ const stiff="# 示例\n这篇文章想帮读者理解分类。危害识别回答的是一个概念问题。\n一项研究有这些指标[1]。\n另一篇综述另有看法[2]。该综述摘要未报告更多细节。"
+ const clear="# 日常小问题\n\n## 可以怎么做？\n\n**先看标签**，再按说明操作[2]。"
+ const edited=await testDraft(stiff,"pass",clear)
+ assert.equal(edited.length,7)
+ assert.match(edited[0].text,/具体场景/)
+ assert.match(edited[2].system,/一个具体困惑/)
+ assert.match(edited[3].system,/不按文献/)
+ assert.match(edited[4].system,/逐篇解读论文/)
+ assert.match(edited[5].system,/删掉写作自述/)
+ const fix=JSON.parse(edited[5].text)
+ assert.equal(fix.review.verdict,"needs_revision")
+ assert.equal(fix.review.issues.length,4)
+ assert.equal(fix.target,"净正文 640–800 字")
+ assert.equal(await page.innerText(".reading h2"),"日常小问题")
+ assert.equal(await page.innerText(".reading h3"),"可以怎么做？")
+ assert.equal(await page.innerText(".reading strong"),"先看标签")
+ assert.equal(await page.innerText(".reading sup"),"[2]")
+ assert.match(await page.textContent(".sources"),/Two/)
+ assert.doesNotMatch(await page.textContent(".reading"),/这篇文章|危害识别|综述/)
+ assert.equal((await testDraft("暴露与风险回答的是问题[1]。","blocked")).length,5)
+ assert.match(await page.innerText(".note"),/待核实/)
+ assert.equal((await testDraft("例".repeat(801)+"[1]","pass",stiff)).length,7)
+ assert.match(await page.innerText(".note"),/待核实/)
+ assert.equal((await testDraft("# 示例\n这些结果来自同时接触多种物质的工人，无法确定是哪一种单独造成了变化[1]。")).length,5)
+ assert.match(await page.innerText(".note"),/未发现阻断项/)
+ console.log("Plain-language editing, citation display, blocked review and call limits OK")
  await click("configure")
  await click("delete0")
  await page.getByText("已删除该配置。").waitFor()

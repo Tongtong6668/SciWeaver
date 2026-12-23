@@ -9,7 +9,8 @@ const asset=(name,data=read(name))=>{
  writeFileSync("dist"+path,data);
  return path;
 };
-const worker=asset("engine.js");
+// A prompt update must invalidate the worker and the entry script as well.
+const worker=asset("engine.js",read("engine.js").replace("__PROMPT_VERSION__",hash(read("runtime/prompts.py"))));
 const app=asset("app.js",read("app.js")
  .replace('"/profiles.js"',JSON.stringify(asset("profiles.js")))
  .replace('"/zip.js"',JSON.stringify(asset("zip.js")))

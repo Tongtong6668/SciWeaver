@@ -35,3 +35,10 @@
 .log-list pre{font:inherit;margin:6px 0;background:#f5f8f7;padding:10px;border-radius:8px;line-height:1.65}
 .log-foot{border-top:1px solid #dce8e5;padding-top:12px}.log-foot small{font-size:12px}.log-foot button{font-size:13px;padding:6px 10px}
 @media(max-width:820px){.writing{grid-template-columns:minmax(0,1fr)}#history{position:static;padding:18px}main:has(#md) .writing #history{order:-1}}
+.reading{font-size:16px;line-height:1.95;overflow-wrap:anywhere}
+.reading h2{font-size:clamp(21px,2.1vw,27px);line-height:1.48;margin:24px 0 16px}
+.reading h3{font-size:19px;line-height:1.55;color:#066a60;margin:26px 0 12px}
+.reading p{margin:0 0 15px;color:#233c3c}
+.reading sup{font-size:11px;line-height:0;color:#50716e}
+.reading blockquote{background:#edf6f2;padding:12px 16px;margin:14px 0;border-left:3px solid #398e7e}
+.sources{border-top:1px solid #dce8e5;padding-top:16px;color:#476260;font-size:14px}
