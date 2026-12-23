@@ -48,7 +48,7 @@ try{
 }finally{globalThis.fetch=originalFetch}
 console.log("Workers redirects, model aliases and safe errors OK")
 const calls=[]
-const replies=['[{"query":"topic test"}]',"evidence","outline","# 示例 [1]",'{"verdict":"pass","issues":[],"citation_check":{"missing":[]}}']
+const replies=['[{"query":"topic test"}]','{"claims":[{"claim":"示例证据","reference_index":1}]}','{"sections":[{"heading":"示例大纲"}]}',"# 示例 [1]",'{"verdict":"pass","issues":[],"citation_check":{"missing":[]}}']
 const server=createServer(async(req,res)=>{
  if(req.url.startsWith("/api/")){
   let body="";for await(const chunk of req)body+=chunk
@@ -121,6 +121,16 @@ try{
  await page.getByText("导入成功").waitFor()
  console.log("proof and docx OK")
  await link("writer")
+ assert.equal(await page.inputValue("#size"),"中篇")
+ const writingRules=readFileSync("../sciweaver/llm/prompts.py","utf8")
+ for(const size of ["短篇","中篇","长篇"]){
+  const range=writingRules.match(new RegExp(size+"([0-9]+–[0-9]+)字"))[1]
+  await page.selectOption("#size",size)
+  assert.equal(await page.innerText("#size option:checked"),size+"（约 "+range+" 字）")
+ }
+ await link("layout")
+ await link("writer")
+ assert.equal(await page.inputValue("#size"),"长篇")
  await page.fill("#topic","示例主题")
  await click("configure")
  assert.equal(await page.inputValue("#model"),"deepseek-flash")
@@ -184,6 +194,14 @@ try{
  await page.waitForSelector("#md")
  assert.match(await page.innerText("main"),/示例/)
  assert.equal(replies.length,0)
+ const log=await page.textContent("#history")
+ for(const part of ["topic test","保留 2 篇","示例证据","示例大纲","初审结果","稿件已生成"])assert(log.includes(part),part)
+ assert(!log.includes("demo-secret"))
+ assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+ const downloadLog=page.waitForEvent("download")
+ await click("exportLog")
+ const logFile=readFileSync(await (await downloadLog).path(),"utf8")
+ assert(logFile.includes("示例证据")&&!logFile.includes("demo-secret"))
  assert.equal(calls.length,7)
  assert(calls.slice(1).every(x=>x.model==="deepseek-flash"))
  assert(calls.every(x=>x.provider==="deepseek"&&x.key==="demo-secret-one"))

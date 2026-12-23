@@ -15,3 +15,23 @@
 #feedback{color:#05645a}
 @media(max-width:820px){.api-grid{grid-template-columns:minmax(0,1fr)}#configure{padding:6px 9px}.api-grid button{padding:8px 10px}}
 .api-card .api-error{color:#953722;background:#fff3ed;border-radius:8px;padding:10px 12px;font-size:14px;line-height:1.6}
+.writing{grid-template-columns:minmax(0,1.9fr) minmax(318px,1fr)}
+#history{position:sticky;top:18px;padding:22px;overflow-wrap:anywhere}
+.log-head,.log-foot{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.log-head{margin-bottom:12px}.log-head h3,#history li p{margin:0}
+#history p{font-size:14px}.log-topic{font-size:13px;color:#56706e}
+#logState{background:#e5f5ef;color:#08665c;border-radius:7px;padding:3px 9px;font-size:13px}
+#history:is([data-state=failed],[data-state=check]) #logState{background:#fff0e2;color:#934410}
+.log-progress{height:4px;border-radius:8px;overflow:hidden;background:#e6eeec;margin:12px 0}
+.log-progress i{display:block;height:100%;background:#08756b}
+.log-now{font-size:15px;font-weight:650;color:#07675e}
+.log-list{list-style:none;max-height:clamp(200px,48vh,465px);overflow:auto;margin:12px 0;padding:2px 8px 0 6px;scrollbar-width:thin}
+.log-list li{border-left:1px solid #c2dcd5;position:relative;padding:0 0 15px 15px;font-size:14px}
+.log-list li:before{position:absolute;content:"";width:8px;height:8px;background:#80b9ad;border-radius:50%;left:-5px;top:7px;box-shadow:0 0 0 3px white}
+.log-list li:last-child:before{background:#047367;box-shadow:0 0 0 3px #d9f4ec}
+.log-list li:last-child{border-color:transparent;padding-bottom:4px}
+.log-list time{display:block;float:right;color:#627a77;font-size:12px;margin:2px 0 0 6px;font-variant-numeric:tabular-nums}
+.log-list details{margin:4px 0 0}.log-list summary{color:#06766b;font-size:13px}
+.log-list pre{font:inherit;margin:6px 0;background:#f5f8f7;padding:10px;border-radius:8px;line-height:1.65}
+.log-foot{border-top:1px solid #dce8e5;padding-top:12px}.log-foot small{font-size:12px}.log-foot button{font-size:13px;padding:6px 10px}
+@media(max-width:820px){.writing{grid-template-columns:minmax(0,1fr)}#history{position:static;padding:18px}main:has(#md) .writing #history{order:-1}}
