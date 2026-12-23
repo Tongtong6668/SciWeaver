@@ -19,9 +19,14 @@ function local(op,fields={}){
  })
 }
 async function api(path,data={}){
- const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),cache:"no-store"})
- const v=await r.json()
- if(!r.ok)throw Error(v.error||"请求失败")
+ let r,v
+ try{
+  r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data),cache:"no-store"})
+  v=await r.json()
+ }catch{
+  throw Error(r?"网站接口响应异常（HTTP "+r.status+"），请稍后重试。":"无法连接到网站接口，请检查网络后重试。")
+ }
+ if(!r.ok)throw Error(typeof v?.error==="string"?v.error:"请求失败")
  return v
 }
 const model=async(c,system,text)=>(await api("model",{...c,system,text})).text

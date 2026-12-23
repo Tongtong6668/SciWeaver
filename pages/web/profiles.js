@@ -1,5 +1,5 @@
 // Browser-local profiles. No profile database or key material is uploaded on save.
-const providers={deepseek:["DeepSeek","deepseek-chat"],openai:["OpenAI","gpt-4o-mini"],qwen:["通义千问","qwen-plus"]}
+const providers={deepseek:["DeepSeek","deepseek-flash"],openai:["OpenAI","gpt-4o-mini"],qwen:["通义千问","qwen-plus"]}
 const enc=new TextEncoder()
 const $=id=>document.getElementById(id)
 const date=t=>new Date(t).toLocaleString("zh-CN",{hour12:false})
@@ -55,7 +55,11 @@ async function update(items,preferred=book.preferred){
 }
 const all=()=>[...book.items,...temporary]
 const byId=id=>all().find(x=>x.id===id)
-const label=x=>x.name+" · "+providers[x.provider][0]+" / "+x.model
+// Keep the original model in the encrypted record until the owner saves an edit.
+const flash=x=>x.provider==="deepseek"&&["deepseek-chat","deepseek-v4-flash"].includes(x.model)
+const activeModel=x=>flash(x)?"deepseek-flash":x.model
+const displayModel=x=>x.provider==="deepseek"&&x.model==="deepseek-reasoner"?"deepseek-flash（思考模式）":activeModel(x)
+const label=x=>x.name+" · "+providers[x.provider][0]+" / "+displayModel(x)
 const aad=x=>enc.encode(JSON.stringify([x.id,x.provider,x.model,x.name]))
 async function protect(x,key){
  const handle=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"])
@@ -95,7 +99,7 @@ export function manager({esc,bind,go,model,status}){
   try{
    const key=await unlock(x)
    await patch(x,{used:Date.now()})
-   return {provider:x.provider,model:x.model,key}
+   return {provider:x.provider,model:activeModel(x),key}
   }catch(e){select.disabled=false;throw e}
  }
  function render(edit=null,msg=""){
@@ -103,9 +107,11 @@ export function manager({esc,bind,go,model,status}){
   const testing="测试连接会发送一次简短请求，可能计费。"
   const card=(x,i)=>'<article class="api-card"><div class="api-title"><h3>'+esc(x.name)+'</h3>'+
     (book.preferred===x.id?'<span>默认</span>':x.temp?'<span>本次会话</span>':'')+
-    '</div><p>'+esc(providers[x.provider][0]+' / '+x.model)+'　•••• '+esc(x.hint)+'</p>'+
+    '</div><p>'+esc(providers[x.provider][0]+' / '+displayModel(x))+'　•••• '+esc(x.hint)+'</p>'+
+    (displayModel(x)!==x.model?'<small>已兼容旧模型名 '+esc(x.model)+'，原密钥可继续使用。</small><br>':'')+
     '<small>'+(x.tested?(x.passed?'测试成功':'测试失败')+' · '+date(x.tested):'未测试')+
     '<br>最近调用　'+(x.used?date(x.used):'暂无')+'</small>'+
+    (x.tested&&!x.passed?'<p class="api-error" role="status">'+esc(x.reason||"请重新测试以查看具体原因。")+'</p>':'')+
     '<div class="actions"><button id="use'+i+'">使用此配置</button>'+
     (!x.temp&&x.id!==book.preferred?'<button id="default'+i+'">设为默认</button>':'')+
     '<button id="test'+i+'">测试连接</button><button id="edit'+i+'">编辑</button><button class="danger" id="delete'+i+'">删除</button></div></article>'
@@ -115,7 +121,7 @@ export function manager({esc,bind,go,model,status}){
    '<div class="api-grid"><section class="panel"><h2>'+(edit?'编辑配置':'新增配置')+'</h2>'+
    '<label>配置名称<input id="profileName" maxlength="40" placeholder="例如，文献初稿" value="'+esc(draft.name)+'"></label>'+
    '<label>服务商<select id="provider">'+Object.entries(providers).map(([k,v])=>'<option value="'+k+'" '+(k===draft.provider?'selected':'')+'>'+v[0]+'</option>').join("")+'</select></label>'+
-   '<label>模型名称<input id="model" maxlength="128" value="'+esc(draft.model)+'"></label>'+
+   '<label>模型名称<input id="model" maxlength="128" value="'+esc(activeModel(draft))+'"></label>'+
    '<label>个人 API Key<input type="password" autocomplete="off" spellcheck="false" id="key" maxlength="512" placeholder="'+(edit?'留空保留原密钥':'粘贴服务商提供的密钥')+'"></label>'+
    '<small>本机保存会加密密钥。能使用此浏览器配置文件的人也能调用它，共用设备请选择仅本次使用。'+testing+'</small>'+
    '<div class="actions"><button class="primary" id="saveProfile">'+(edit&&!edit.temp?'保存修改':'保存到本机')+'</button>'+
@@ -142,7 +148,7 @@ export function manager({esc,bind,go,model,status}){
    const c=await values()
    $("feedback").textContent="正在测试…"
    try{await probe(c);tested={...c,at:Date.now()};$("feedback").textContent="连接成功，可保存配置。"}
-   catch(e){tested=null;$("feedback").textContent="测试失败";throw e}
+   catch(e){tested=null;$("feedback").textContent="测试失败，"+e.message;throw e}
   })
   const save=async temp=>{
    const {provider,model,key}=await values()
@@ -150,7 +156,7 @@ export function manager({esc,bind,go,model,status}){
    if(all().some(x=>x.id!==edit?.id&&x.name===name))throw Error("配置名称重复，请换一个便于识别的名称。")
    const x={provider,model,name,id:edit?.id||crypto.randomUUID(),hint:key.length>8?key.slice(-4):"",used:edit?.used}
    if(tested&&tested.provider===provider&&tested.model===model&&tested.key===key)Object.assign(x,{tested:tested.at,passed:true})
-   else if(edit&&edit.provider===provider&&edit.model===model&&!$("key").value.trim())Object.assign(x,{tested:edit.tested,passed:edit.passed})
+   else if(edit&&edit.provider===provider&&edit.model===model&&!$("key").value.trim())Object.assign(x,{tested:edit.tested,passed:edit.passed,reason:edit.reason})
    if(!temp){
     const secured=await protect(x,key)
     await update([secured,...book.items.filter(y=>y.id!==x.id)])
@@ -175,9 +181,11 @@ export function manager({esc,bind,go,model,status}){
    })
    bind("test"+i,async()=>{
     status("正在测试 "+x.name+"…")
-    let passed=false
-    try{await probe({provider:x.provider,model:x.model,key:await unlock(x)});passed=true}
-    finally{await patch(x,{tested:Date.now(),passed});render(null,passed?"连接成功。":"测试失败。")}
+    let reason=""
+    try{await probe({provider:x.provider,model:activeModel(x),key:await unlock(x)})}
+    catch(e){reason=e.message||"请求失败，请稍后重试。"}
+    await patch(x,{tested:Date.now(),passed:!reason,reason})
+    render(null,reason?"测试失败，"+reason:"连接成功。")
    })
   })
  }

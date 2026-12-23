@@ -1,5 +1,21 @@
 const enc=new TextEncoder()
 const models={openai:"https://api.openai.com/v1/chat/completions",deepseek:"https://api.deepseek.com/chat/completions",qwen:"https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"}
+// Avoid forwarding upstream error bodies, which may echo the API key.
+function modelError(status){
+ const reason={
+  400:"请求参数或模型名称不正确，请核对服务商和模型。",
+  401:"密钥认证失败，请确认使用该服务商的完整 API Key。",
+  402:"账户余额不足，请到服务商平台查看 API 余额。",
+  403:"没有访问权限，请检查账户权限和服务区域。",
+  404:"找不到模型或接口，请核对模型名称和访问权限。",
+  408:"请求超时，请稍后重试。",
+  413:"内容过长，请缩短输入。",
+  422:"模型参数无效，请核对模型名称。",
+  429:"请求过于频繁或配额已用尽，请稍后重试或检查额度。",
+  504:"模型服务响应超时，请稍后重试。"
+ }[status]||(status>=500?"模型服务暂时不可用，请稍后重试。":status>=300&&status<400?"服务商要求跳转，已停止请求以保护密钥。":"服务商拒绝了请求，请核对配置。")
+ return "模型服务返回 "+status+"，"+reason
+}
 const recent=new Map()
 function limited(key,limit){
  const now=Date.now()
@@ -50,19 +66,33 @@ export async function onRequest({request:r,env,params}){
   if(typeof d.q!=="string"||!d.q.trim()||d.q.length>200)return fail(400,"请缩短检索词")
   const u=new URL("https://www.ebi.ac.uk/europepmc/webservices/rest/search")
   u.search=new URLSearchParams({query:"("+d.q+") AND HAS_ABSTRACT:Y AND SRC:MED",format:"json",resultType:"core",pageSize:6})
-  const res=await fetch(u,{redirect:"error",signal:AbortSignal.timeout(20000)})
+  const res=await fetch(u,{redirect:"manual",signal:AbortSignal.timeout(20000)})
   if(!res.ok)throw Error()
   const data=await bounded(res.body,1800000)
   return send(data.resultList.result.filter(x=>x.abstractText&&x.title&&/^\d+$/.test(x.pmid)&&!/retract/i.test(x.title+JSON.stringify(x.pubTypeList))).map(x=>({id:x.pmid,title:x.title,year:x.pubYear,journal:x.journalTitle,abstract:x.abstractText.slice(0,2000)})))
  }
  if(a==="model"){
-  if(!Object.hasOwn(models,d.provider)||!["model","system","text","key"].every(k=>typeof d[k]==="string"&&d[k].trim())||d.key.length>512||d.model.length>128||/[\r\n]/.test(d.key))return fail(400,"请检查模型设置")
-  const res=await fetch(models[d.provider],{method:"POST",redirect:"error",signal:AbortSignal.timeout(110000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+d.key},body:JSON.stringify({model:d.model,messages:[{role:"system",content:d.system},{role:"user",content:d.text}]})})
-  if(!res.ok)return fail(502,"模型服务返回 "+res.status+"，请核对密钥、余额和模型名称")
+  if(typeof d.provider!=="string"||!Object.hasOwn(models,d.provider)||!["model","system","text","key"].every(k=>typeof d[k]==="string"&&d[k].trim())||d.key.length>512||d.model.length>128)return fail(400,"请检查模型设置")
+  if(/[^!-~]/.test(d.key))return fail(400,"密钥含空格或特殊字符，请只粘贴 API Key，不要添加 Bearer 前缀。")
+  const payload={model:d.model.trim(),messages:[{role:"system",content:d.system},{role:"user",content:d.text}]}
+  if(d.provider==="deepseek"){
+   const old=payload.model
+   if(["deepseek-chat","deepseek-reasoner","deepseek-v4-flash"].includes(old))payload.model="deepseek-flash"
+   if(payload.model==="deepseek-flash")payload.thinking={type:old==="deepseek-reasoner"?"enabled":"disabled"}
+  }
+  // Use manual on Workers and reject all 3xx without forwarding credentials.
+  const res=await fetch(models[d.provider],{method:"POST",redirect:"manual",signal:AbortSignal.timeout(110000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+d.key},body:JSON.stringify(payload)})
+  if(!res.ok)return fail(424,modelError(res.status))
   const data=await bounded(res.body,2000000),choice=data.choices?.[0]
-  if(!choice?.message?.content||choice.finish_reason==="length")return fail(502,"模型未完整返回，请缩短输入")
+  if(typeof choice?.message?.content!=="string"||!choice.message.content.trim()||choice.finish_reason==="length")return fail(424,"模型未完整返回，请缩短输入")
   return send({text:choice.message.content})
  }
  return fail(404,"无此接口")
- }catch{return fail(502,"服务暂时不可用或响应异常，请稍后再试")}
+ }catch(e){
+  if(a==="model"||a==="search"){
+   const service=a==="model"?"模型服务":"文献检索服务"
+   return fail(424,service+(/^(TimeoutError|AbortError)$/.test(e?.name)?"响应超时，请稍后重试。":"连接失败或响应异常，请稍后重试。"))
+  }
+  return fail(500,"服务暂时不可用，请稍后再试")
+ }
 }

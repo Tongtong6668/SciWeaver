@@ -15,6 +15,38 @@ assert.equal((await query("session")).status,401)
 assert.match((await query("logout")).headers.get("set-cookie"),/Max-Age=0/)
 assert.equal((await query("model",{provider:"https://invalid"})).status,400)
 console.log("Auth and validation OK")
+// The deployed Workers date rejects redirect: "error". Reject instead of following redirects.
+const originalFetch=globalThis.fetch
+try{
+ const demo={provider:"deepseek",model:"deepseek-chat",key:"demo-secret",text:"测试",system:"OK"}
+ let body,code=200
+ globalThis.fetch=async(url,opts)=>{
+  assert.equal(opts.redirect,"manual")
+  if(String(url).startsWith("https://www.ebi.ac.uk/"))return Response.json({resultList:{result:[]}})
+  body=JSON.parse(opts.body)
+  if(code!==200)return new Response(demo.key,{status:code})
+  return Response.json({choices:[{message:{content:"OK"}}]})
+ }
+ assert.equal((await query("search",{q:"test"})).status,200)
+ for(const [name,thinking] of [["deepseek-chat","disabled"],["deepseek-reasoner","enabled"],["deepseek-flash","disabled"]]){
+  assert.equal((await (await query("model",{...demo,model:name})).json()).text,"OK")
+  assert.equal(body.model,"deepseek-flash")
+  assert.equal(body.thinking.type,thinking)
+ }
+ for(const provider of ["qwen","openai"]){
+  assert.equal((await query("model",{...demo,provider})).status,200)
+  assert.equal(body.model,demo.model)
+  assert(!body.thinking)
+ }
+ for(const [n,reason] of [[307,"跳转"],[401,"认证"],[402,"余额"],[404,"模型"],[429,"频繁"],[503,"暂时"]]){
+  code=n
+  const r=await query("model",demo)
+  assert.equal(r.status,424)
+  const error=(await r.json()).error
+  assert(error.includes(String(n))&&error.includes(reason)&&!error.includes(demo.key))
+ }
+}finally{globalThis.fetch=originalFetch}
+console.log("Workers redirects, model aliases and safe errors OK")
 const calls=[]
 const replies=['[{"query":"topic test"}]',"evidence","outline","# 示例 [1]",'{"verdict":"pass","issues":[],"citation_check":{"missing":[]}}']
 const server=createServer(async(req,res)=>{
@@ -91,6 +123,8 @@ try{
  await link("writer")
  await page.fill("#topic","示例主题")
  await click("configure")
+ assert.equal(await page.inputValue("#model"),"deepseek-flash")
+ await page.fill("#model","deepseek-chat")
  await page.fill("#profileName","写作")
  await page.fill("#key","demo-secret-one")
  await click("test")
@@ -120,7 +154,14 @@ try{
   return row.items.length===2&&row.items.every(x=>!x.handle.extractable&&x.cipher.byteLength>0&&!x.key)&&!JSON.stringify(row).includes("demo-secret")
  })
  assert(safe)
+ assert.match(await page.innerText(".api-card:nth-of-type(2)"),/已兼容旧模型名/)
+ await page.route("**/api/model",r=>r.fulfill({status:424,json:{error:"模型服务返回 402，账户余额不足。"}}),{times:1})
+ await click("test1")
+ await page.locator(".api-error").waitFor()
+ await page.reload()
+ assert.match(await page.innerText(".api-error"),/402/)
  await click("edit1")
+ assert.equal(await page.inputValue("#model"),"deepseek-flash")
  assert.equal(await page.inputValue("#key"),"")
  await page.fill("#profileName","科普写作")
  await click("saveProfile")
@@ -144,6 +185,7 @@ try{
  assert.match(await page.innerText("main"),/示例/)
  assert.equal(replies.length,0)
  assert.equal(calls.length,7)
+ assert(calls.slice(1).every(x=>x.model==="deepseek-flash"))
  assert(calls.every(x=>x.provider==="deepseek"&&x.key==="demo-secret-one"))
  await click("to1")
  await click("run")

@@ -14,3 +14,4 @@
 .api-picker select{margin:0;min-width:0;max-width:100%;text-overflow:ellipsis}
 #feedback{color:#05645a}
 @media(max-width:820px){.api-grid{grid-template-columns:minmax(0,1fr)}#configure{padding:6px 9px}.api-grid button{padding:8px 10px}}
+.api-card .api-error{color:#953722;background:#fff3ed;border-radius:8px;padding:10px 12px;font-size:14px;line-height:1.6}
