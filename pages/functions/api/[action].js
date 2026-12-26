@@ -42,7 +42,7 @@ export async function onRequest({request:r,env,params}){
  const a=params.action,ip=r.headers.get("cf-connecting-ip")||"local"
  if(limited(a+":"+ip,a==="login"?6:90))return fail(429,"操作过于频繁，请稍后再试")
  let d
- try{d=await bounded(r.body,220000);if(!d||typeof d!=="object")throw Error()}catch{return fail(400,"输入无效或过长")}
+ try{d=await bounded(r.body,a==="figure"?3600000:220000);if(!d||typeof d!=="object")throw Error()}catch{return fail(400,"输入无效或过长")}
  try{
  if(["login","session","logout"].includes(a)){
   const cookie=value=>({"Set-Cookie":"__Host-Sci="+value+"; Max-Age="+(value?28800:0)+"; Secure; HttpOnly; SameSite=Strict; Path=/"})
@@ -71,10 +71,23 @@ export async function onRequest({request:r,env,params}){
   const data=await bounded(res.body,1800000)
   return send(data.resultList.result.filter(x=>x.abstractText&&x.title&&/^\d+$/.test(x.pmid)&&!/retract/i.test(x.title+JSON.stringify(x.pubTypeList))).map(x=>({id:x.pmid,title:x.title,year:x.pubYear,journal:x.journalTitle,abstract:x.abstractText.slice(0,2000)})))
  }
- if(a==="model"){
+ if(a==="model"||a==="figure"){
   if(typeof d.provider!=="string"||!Object.hasOwn(models,d.provider)||!["model","system","text","key"].every(k=>typeof d[k]==="string"&&d[k].trim())||d.key.length>512||d.model.length>128)return fail(400,"请检查模型设置")
   if(/[^!-~]/.test(d.key))return fail(400,"密钥含空格或特殊字符，请只粘贴 API Key，不要添加 Bearer 前缀。")
   const payload={model:d.model.trim(),messages:[{role:"system",content:d.system},{role:"user",content:d.text}]}
+  if(a==="figure"){
+   // One browser-rasterized image, never an external URL or an arbitrary content block.
+   const data=d.image
+   if(typeof data!=="string"||data.length>3200000||!/^data:image\/(png|jpeg);base64,/.test(data)||
+      d.system.length>14000||d.text.length>180000)return fail(400,"图文内容无效或过大，请压缩图片后重试。")
+   const bytes=data.slice(data.indexOf(",")+1)
+   if(!bytes.length||bytes.length%4||/[^A-Za-z0-9+/=]/.test(bytes)||/=/.test(bytes.slice(0,-2))||
+      (data.startsWith("data:image/png;")?!bytes.startsWith("iVBORw0KGgo"):!bytes.startsWith("/9j/")))
+    return fail(400,"只接受本机转换的 PNG 或 JPEG 图片。")
+   const image_url={url:data}
+   if(d.provider==="openai")image_url.detail="high"
+   payload.messages[1].content=[{type:"text",text:d.text},{type:"image_url",image_url}]
+  }
   if(d.provider==="deepseek"){
    const old=payload.model
    if(["deepseek-chat","deepseek-reasoner","deepseek-v4-flash"].includes(old))payload.model="deepseek-flash"
@@ -82,15 +95,16 @@ export async function onRequest({request:r,env,params}){
   }
   // Use manual on Workers and reject all 3xx without forwarding credentials.
   const res=await fetch(models[d.provider],{method:"POST",redirect:"manual",signal:AbortSignal.timeout(110000),headers:{"Content-Type":"application/json",Authorization:"Bearer "+d.key},body:JSON.stringify(payload)})
-  if(!res.ok)return fail(424,modelError(res.status))
+  if(!res.ok)return fail(424,a==="figure"&&[400,415,422].includes(res.status)?
+   "未能审阅图片（"+res.status+"）。请检查模型是否支持看图和图片格式。":modelError(res.status))
   const data=await bounded(res.body,2000000),choice=data.choices?.[0]
   if(typeof choice?.message?.content!=="string"||!choice.message.content.trim()||choice.finish_reason==="length")return fail(424,"模型未完整返回，请缩短输入")
   return send({text:choice.message.content})
  }
  return fail(404,"无此接口")
  }catch(e){
-  if(a==="model"||a==="search"){
-   const service=a==="model"?"模型服务":"文献检索服务"
+  if(a==="model"||a==="figure"||a==="search"){
+   const service=a==="search"?"文献检索服务":"模型服务"
    return fail(424,service+(/^(TimeoutError|AbortError)$/.test(e?.name)?"响应超时，请稍后重试。":"连接失败或响应异常，请稍后重试。"))
   }
   return fail(500,"服务暂时不可用，请稍后再试")

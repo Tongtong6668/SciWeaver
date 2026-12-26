@@ -1,5 +1,5 @@
-// DOCX media never leaves this browser. The editable source uses Markdown rows
-// and short image references so the AI and the proofreader share line numbers.
+// Parse DOCX locally. The editor exposes the media that can be submitted for review.
+// Short image references keep line numbers stable in the editor and report.
 import {unzipSync,zipSync,strToU8,strFromU8} from "/zip.js"
 const esc=v=>String(v??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;")
 const picture=/【插图(\d+)】/g
@@ -67,9 +67,12 @@ export async function readFile(f){
   const path=(attr(r,"Target")||"").replace(/^\/word\/|^\.\//,"")
   if(/^media\/[^\\/?#]+$/.test(path))rels.set(attr(r,"Id"),"word/"+path)
  }
+ function embedded(node){
+  for(const ref of node.getElementsByTagNameNS("*","blip"))if(attr(ref,"embed"))return rels.get(attr(ref,"embed"))
+  return rels.get(attr(first(node,"imagedata"),"id"))
+ }
  function image(node){
-  const ref=first(node,"blip")||first(node,"imagedata")
-  const path=rels.get(attr(ref,"embed")||attr(ref,"id"))
+  const path=embedded(node)
   if(path&&zip[path]){
    if(!ids.has(path)){
     const uri=asImage(zip[path])
@@ -82,7 +85,12 @@ export async function readFile(f){
    }
   }
   missing++
-  return "【图形未导入，请对照原件】"
+  // A drawing made from Word shapes can contain readable text boxes even
+  // when its vector layout is not available. Never reconstruct its arrows.
+  const labels=Array.from(node.getElementsByTagNameNS("*","t"))
+   .filter(el=>!el.closest("del,moveFrom")).map(el=>el.textContent.trim()).filter(Boolean)
+  const labelText=labels.join(" / ").replace(/[\r\n\t|]/g," ")
+  return "【图形未导入，请对照原件】"+(labelText?"【图形文字，连线待核　"+labelText+"】":"")
  }
  function inline(el){
   switch(el.localName){
@@ -91,7 +99,15 @@ export async function readFile(f){
   case "tab":return "\t"
   case "drawing":case "pict":case "object":return image(el)
   case "del":case "moveFrom":case "pPr":case "rPr":return ""
-  case "AlternateContent":return el.firstElementChild?inline(el.firstElementChild):""
+  case "AlternateContent":{
+   // Word often pairs a vector DrawingML choice with a bitmap fallback.
+   const options=Array.from(el.children)
+   const best=options.find(o=>{
+    const path=embedded(o)
+    return path&&zip[path]&&fileType(zip[path])
+   })
+   return best?inline(best):options.length?inline(options[0]):""
+  }
   default:return Array.from(el.children,inline).join("")
   }
  }
@@ -191,7 +207,7 @@ export function structure(text,media){
   tables++
   blocks.push(block)
  }
- return {blocks,tables,pictures,images,separators,tableLines,missing:media?.missing||0}
+ return {blocks,tables,pictures,images,separators,tableLines,missing:(text.match(/【图形未导入，请对照原件】/g)||[]).length}
 }
 
 function parts(text,images,plain,draw){

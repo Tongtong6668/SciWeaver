@@ -200,36 +200,37 @@ function markedText(text,rows){
  }
  return out+esc(text.slice(from))
 }
-export function proofView(r,rows){
+export function proofView(r,rows,manual){
  const lines=r.text.split("\n"),doc=structure(r.text,r.media)
  const linked=new Map(),local=[],general=[]
- for(const [i,x] of rows.entries()){
-  const n=Number.isInteger(x.line)&&x.line>0&&x.line<=lines.length?x.line:0
-  if(n){
-   if(!linked.has(n))linked.set(n,[])
-   linked.get(n).push(x)
+ for(const x of rows){
+  const i=x.index
+  const valid=n=>Number.isInteger(n)&&n>0&&n<=lines.length?n:0
+  const n=valid(x.line),fig=valid(x.figureLine)
+  for(const k of new Set([n,fig])){
+   if(!k)continue
+   if(!linked.has(k))linked.set(k,[])
+   linked.get(k).push(x)
   }
-  const ai=i>=r.rows.length
-  const card='<article class="issue'+(ai?' ai-item':'')+'" data-kind="'+(ai?'ai':'local')+'" data-match="'+n+'" '+(n?'tabindex="0"':'')+'>'+
-    '<div class="issue-meta"><span class="grade grade-'+(grades[x.grade]?x.grade:"C")+'">'+esc(grades[x.grade]||"请核对")+'</span>'+
-    (n?'<button class="jump" data-jump="'+n+'">第 '+n+' 行 ↗</button>':'<small>全文</small>')+'</div><h4>'+esc(x.item)+'</h4>'+
-    pair("原文",x.excerpt,"before")+pair("原因",x.reason)+pair("建议",x.action,"after")+
+  const jump=(line,label)=>'<button class="jump" data-jump="'+line+'">'+label+' ↗</button>'
+  const card='<article class="issue" data-match="'+n+'" data-figure="'+fig+'" '+(n?'tabindex="0"':'')+'>'+
+    '<div class="issue-meta"><span class="grade grade-'+(grades[x.grade]?x.grade:"C")+'">'+esc(grades[x.grade]||"请核对")+'</span><div>'+
+    (fig?jump(fig,"插图 "+esc(x.figure)):"")+(n?jump(n,"第 "+n+" 行"):'<small>全文</small>')+'</div></div><h4>'+esc(x.item)+'</h4>'+
+    pair("图中",x.figureQuote,"before")+(n===fig&&x.figureQuote?"":pair("原文",x.excerpt,"before"))+pair("原因",x.reason)+pair("建议",x.action,"after")+
     '<label>处理意见<select data-n="'+i+'">'+decisions.map(k=>'<option '+((r.decisions[i]||"待核")===k?"selected":"")+'>'+k+'</option>').join("")+'</select></label></article>'
-  if(n)local.push([n,card,ai])
+  if(n)local.push([n,card])
   else general.push(card)
  }
  const source=sourceHtml(doc,linked,markedText)
  const mediaInfo=counts(doc)
- const aiCount=r.ai?.length||0
- const filter=aiCount?'<div class="switcher findings" aria-label="筛选建议"><button data-side="all" aria-pressed="true">全部 '+rows.length+'</button><button data-side="ai" aria-pressed="false">AI '+aiCount+'</button><button data-side="local" aria-pressed="false">规则 '+r.rows.length+'</button></div>':""
  return '<div class="compare"><section class="panel"><div class="pane-title"><h2>原稿</h2><small>'+lines.length+' 行'+(mediaInfo?" · "+esc(mediaInfo):"")+'</small></div><p class="hint">悬停或点选带标记的行，查看对应建议。</p>'+
   '<div class="scroll-pane source" aria-label="原稿正文" tabindex="0">'+source+'</div></section>'+
   '<section class="panel"><div class="pane-title"><h2>校对建议</h2><small id="matchInfo">逐行 '+local.length+' 项 · 全文 '+general.length+' 项</small></div>'+
-  '<p class="hint">点行号回到原文。全文事项需单独核对。</p>'+filter+'<div class="scroll-pane suggestions" aria-label="校对建议列表" tabindex="0">'+
-  local.sort((a,b)=>Number(b[2])-Number(a[2])||a[0]-b[0]).map(x=>x[1]).join("")+
+  '<p class="hint">点行号或插图定位原稿，全文事项列在最后。</p><div class="scroll-pane suggestions" aria-label="校对建议列表" tabindex="0">'+
+  local.map(x=>x[1]).join("")+
   (general.length?'<h3 class="general-title">全文核对 · '+general.length+'</h3>'+general.join(""):"")+
   (!rows.length?'<p>未检出问题，请继续人工核对。</p>':"")+
-  '</div></section></div><details class="panel checklist"><summary>完整初筛报告与人工清单</summary><pre>'+esc(r.report)+'</pre></details>'
+  '</div></section></div>'+(manual?'<details class="panel checklist"><summary>原件复核清单</summary><pre>'+esc(manual)+'</pre></details>':"")
 }
 export function linkProof(root,showNotes=null){
  const left=root.querySelector(".source"),right=root.querySelector(".suggestions")
@@ -237,28 +238,20 @@ export function linkProof(root,showNotes=null){
  if(!showNotes)for(const row of left.querySelectorAll("[data-line]"))lines[Number(row.dataset.line)-1]=row
  const index=new Map()
  for(const card of right.querySelectorAll(".issue")){
-  const n=Number(card.dataset.match)
-  if(!n)continue
-  if(!index.has(n))index.set(n,[])
-  index.get(n).push(card)
+  for(const n of new Set([Number(card.dataset.match),Number(card.dataset.figure)])){
+   if(!n)continue
+   if(!index.has(n))index.set(n,[])
+   index.get(n).push(card)
+  }
  }
  let current=[]
- const filters=root.querySelectorAll("[data-side]")
- function filter(kind){
-  filters.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.side===kind)))
-  right.querySelectorAll("[data-kind]").forEach(el=>el.hidden=kind!=="all"&&el.dataset.kind!==kind)
-  const heading=right.querySelector(".general-title")
-  if(heading)heading.hidden=kind==="ai"
-  right.scrollTop=0
- }
- filters.forEach(b=>b.onclick=()=>filter(b.dataset.side))
  function show(n,origin,explicit=false){
   const line=lines[n-1],cards=index.get(n)
   if(!cards||!line)return
   if(showNotes&&right.hidden){if(!explicit)return;showNotes()}
   current.forEach(e=>e.classList.remove("linked"))
-  if(cards.every(c=>c.hidden))filter("all")
   current=[line,...cards]
+  if(!showNotes)for(const card of cards)for(const k of [card.dataset.figure,card.dataset.match])if(lines[k-1])current.push(lines[k-1])
   current.forEach(e=>e.classList.add("linked"))
   root.querySelector("#matchInfo").textContent="第 "+n+(showNotes?" 段 · ":" 行 · ")+cards.filter(c=>!c.hidden).length+" 项建议"
   const pane=origin===left?right:left,target=origin===left?cards.find(c=>!c.hidden):line
@@ -270,7 +263,7 @@ export function linkProof(root,showNotes=null){
   const activate=(e,explicit=false)=>{
    const el=e.target.closest(pane===left?".has-note":".issue")
    if(!el||e.type==="mouseover"&&e.relatedTarget instanceof Node&&el.contains(e.relatedTarget))return
-   show(Number(el.dataset.line||el.dataset.match),pane,explicit)
+   show(Number(e.target.closest('[data-jump]')?.dataset.jump||el.dataset.line||el.dataset.match),pane,explicit)
   }
   pane.addEventListener("mouseover",e=>{if(matchMedia("(hover:hover)").matches)activate(e)})
   pane.addEventListener("focusin",e=>activate(e))

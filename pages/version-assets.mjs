@@ -18,6 +18,7 @@ const app=asset("app.js",read("app.js")
  .replace('"/review.js"',JSON.stringify(asset("review.js",read("review.js").replace('"/manuscript.js"',JSON.stringify(manuscript)))))
  .replace('"/profiles.js"',JSON.stringify(asset("profiles.js")))
  .replace('"/manuscript.js"',JSON.stringify(manuscript))
+ .replace('"/audit.js"',JSON.stringify(asset("audit.js")))
  .replace('"/checks.js"',JSON.stringify(asset("checks.js")))
  .replace('"/engine.js"',JSON.stringify(worker)));
 writeFileSync("dist/index.html",read("index.html")

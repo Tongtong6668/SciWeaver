@@ -39,6 +39,18 @@ try{
   assert.equal(body.model,demo.model)
   assert(!body.thinking)
  }
+ const raster="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+ assert.equal((await query("figure",{...demo,provider:"openai",image:raster})).status,200)
+ assert.deepEqual(body.messages[1].content,[{type:"text",text:"测试"},{type:"image_url",image_url:{url:raster,detail:"high"}}])
+ assert.equal((await query("figure",{...demo,image:raster})).status,200)
+ assert.deepEqual(body.messages[1].content[1].image_url,{url:raster})
+ for(const image of ["https://invalid.example/test.png","data:image/svg+xml;base64,abcdef==","data:image/png;base64,abc==","","iVBORw0KGgoA"]){
+  assert.equal((await query("figure",{...demo,image})).status,400)
+ }
+ code=400
+ const fail=await query("figure",{...demo,image:raster})
+ assert.equal(fail.status,424)
+ assert.match((await fail.json()).error,/模型是否支持看图/)
  for(const [n,reason] of [[307,"跳转"],[401,"认证"],[402,"余额"],[404,"模型"],[429,"频繁"],[503,"暂时"]]){
   code=n
   const r=await query("model",demo)
@@ -48,12 +60,29 @@ try{
  }
 }finally{globalThis.fetch=originalFetch}
 console.log("Workers redirects, model aliases and safe errors OK")
-const calls=[]
+const calls=[],imageCalls=[]
+const simulatedFigure={
+ readable:true,reading:"预约服务 11。日期不清。起始 100，排除 8、2，剩余 89。分组 42 和 46，总数 89",
+ issues:[],
+ checks:{flow:{state:"ok",note:"筛选人数"},numbers:{state:"ok",note:"数据对照"},legend:{state:"pending",note:"日期不清"}},
+ pairs:[{metric:"预约服务",figureValue:"11",figureQuote:"预约服务 11",line:7,quote:"预约服务|10",textValue:"10",comparable:true},
+ {metric:"截断图中数字",figureValue:"1",figureQuote:"预约服务 1",line:7,quote:"预约服务|10",textValue:"10",comparable:true},
+ {metric:"截断正文数字",figureValue:"11",figureQuote:"预约服务 11",line:7,quote:"预约服务|1",textValue:"1",comparable:true},
+ {metric:"无依据的数字",figureValue:"1001",figureQuote:"预约服务 11",line:7,quote:"预约服务|10",textValue:"10",comparable:true}],
+ steps:[{label:"筛选",figureQuote:"起始 100，排除 8、2，剩余 89",start:100,excluded:[8,2],remaining:89,exclusive:true},
+ {label:"重复使用同一排除数",figureQuote:"起始 100，排除 8、2，剩余 89",start:100,excluded:[8,8],remaining:89,exclusive:true},
+ {label:"不互斥",figureQuote:"起始 100，排除 8、2，剩余 89",start:100,excluded:[8,2],remaining:89,exclusive:false}],
+ groups:[{label:"最终分组",figureQuote:"分组 42 和 46，总数 89",parts:[42,46],total:89,exclusive:true}]
+}
 const replies=['[{"query":"topic test"}]','{"claims":[{"claim":"示例证据","reference_index":1}]}','{"sections":[{"heading":"示例大纲"}]}',"# 示例 [1]",'{"verdict":"pass","issues":[],"citation_check":{"missing":[]}}']
 const server=createServer(async(req,res)=>{
  if(req.url.startsWith("/api/")){
   let body="";for await(const chunk of req)body+=chunk
   const action=req.url.split("/").pop()
+  if(action==="figure"){
+   imageCalls.push(JSON.parse(body))
+   return res.end(JSON.stringify({text:JSON.stringify(simulatedFigure)}))
+  }
   if(action==="model"){
    const c=JSON.parse(body)
    calls.push(c)
@@ -83,7 +112,7 @@ try{
  try{
  // Simulate a returning browser with previous unversioned scripts cached.
  const stale=[]
- await page.route(/\/(app|profiles|zip|engine|review|records)\.js$|\/style\.css$/,route=>{
+ await page.route(/\/(app|profiles|zip|engine|review|records|audit|checks|manuscript)\.js$|\/style\.css$/,route=>{
   stale.push(route.request().url())
   return route.fulfill({contentType:"application/javascript",body:'document.getElementById("provider").onchange=()=>{}'})
  })
@@ -242,13 +271,13 @@ try{
  await page.waitForSelector("#review")
  assert.equal(calls.length,autoAt+3)
  assert.equal(calls.at(-1).key,"demo-secret-two")
- assert.match(await page.innerText(".proof-state"),/AI 复核 0 项/)
+ assert.match(await page.innerText(".proof-state"),/校对建议 .*正文已审阅/)
  await page.click("#retryConfig summary")
  await page.selectOption("#taskProfile",{index:0})
  await click("review")
  await page.waitForSelector("#review:enabled")
  assert.equal(calls.length,autoAt+4)
- await page.getByText(/AI 复核 0 项/).waitFor()
+ await page.getByText(/校对建议 .*正文已审阅/).waitFor()
  assert.equal(calls.at(-1).key,"demo-secret-one")
  // Exercise a draft that passes source review but still reads like a review article.
  const testDraft=async (draft,verdict="pass",revision,size="短篇",plan=[{query:"demo topic"}],outline={sections:[{heading:"示例"}]})=>{
@@ -521,7 +550,17 @@ try{
  // Import mixed Word content with a merged heading, vertical merge and an embedded inline PNG.
  await page.setViewportSize({width:1440,height:960})
  await link("proofread")
- const img=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64")
+ const img=Buffer.from(await page.evaluate(()=>{
+  const cv=document.createElement("canvas");cv.width=820;cv.height=260
+  const g=cv.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,820,260)
+  g.font="24px sans-serif";g.textAlign="center";g.fillStyle="#1b4644"
+  g.strokeStyle="#206b6c";g.lineWidth=2
+  for(const [x,y,label] of [[40,15,"起始 100"],[460,15,"排除 8、2"],[40,105,"剩余 89"],[460,105,"预约服务 11"],[40,195,"分组 42 和 46，总数 89"]]){
+   g.strokeRect(x,y,320,48);g.fillText(label,x+160,y+33)
+  }
+  g.beginPath();g.moveTo(200,63);g.lineTo(200,105);g.moveTo(200,153);g.lineTo(200,195);g.moveTo(200,83);g.lineTo(620,83);g.lineTo(620,63);g.stroke()
+  return cv.toDataURL().split(",")[1]
+ }),"base64")
  const par=s=>"<w:p><w:r><w:t>"+s+"</w:t></w:r></w:p>"
  const cell=(s,prop="")=>"<w:tc><w:tcPr>"+prop+"</w:tcPr>"+par(s)+"</w:tc>"
  const row=(...a)=>"<w:tr>"+a.join("")+"</w:tr>"
@@ -538,7 +577,18 @@ try{
     '<Relationship Id="remote" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" TargetMode="External" Target="https://invalid.example/untrusted"/></Relationships>'),
   "word/media/p.png":img})
  const file={name:"graph.docx",mimeType:"application/octet-stream",buffer:Buffer.from(doc)}
+ // Check the native shape labels and bitmap fallback before using the mixed document.
+ const variant=unzipSync(doc)
+ variant["word/document.xml"]=strToU8(strFromU8(variant["word/document.xml"]).replace(
+  '<w:drawing><a:blip r:embed="fig"/></w:drawing>',
+  '<w:AlternateContent><w:Choice><w:drawing><w:t>仅矢量</w:t></w:drawing></w:Choice><w:Fallback><w:pict><a:imagedata r:id="fig"/></w:pict></w:Fallback></w:AlternateContent>'
+ ).replace('<a:blip r:embed="remote"/>','<w:t>纳入 89 人</w:t>'))
+ await page.setInputFiles("#file",{...file,buffer:Buffer.from(zipSync(variant))})
+ await page.waitForSelector("#readDoc img")
+ assert.match(await page.innerText("#readDoc"),/图形文字，连线待核.*纳入 89 人/)
+ assert.doesNotMatch(await page.innerText("#readDoc"),/仅矢量/)
  await page.setInputFiles("#file",file)
+ await page.waitForFunction(()=>!document.querySelector("#readDoc").textContent.includes("纳入 89 人"))
  await page.waitForSelector("#readDoc table")
  assert.equal(await page.locator("#readDoc tr").count(),3)
  assert.equal(await page.locator("#readDoc img").count(),1)
@@ -556,12 +606,32 @@ try{
  await page.click("#supplement summary")
  await page.fill("#materials",supporting+"21%")
  await page.check("#keep")
- const finding={line:7,quote:"预约服务",item:"表格核对",reason:"请复核分类。",action:"与表注对照。",grade:"C"}
- replies.push(JSON.stringify({issues:[finding]}))
+ const finding={line:7,code:"tables",quote:"预约服务",item:"表格核对",reason:"请复核分类。",action:"与表注对照。",grade:"C"}
+ replies.push(JSON.stringify({issues:[finding],checks:{tables:{state:"issue",note:"第 7 行分类需核"},abstract:{state:"na",note:"服务记录表无摘要"}}}))
  await click("run")
- await page.waitForSelector(".ai-item")
+ await page.waitForSelector('.issue[data-match="7"]')
  assert.equal(calls.length,prior+1)
- assert.match(await page.innerText(".proof-state"),/AI 复核 1 项/)
+ assert.match(await page.innerText(".proof-state"),/校对建议 .*正文已审阅.*已读图 1 张.*1 处图形未核对/)
+ assert.match(await page.innerText(".proof-state"),/5 项未能定位/)
+ assert.equal(imageCalls.length,1)
+ assert.equal(imageCalls[0].key,"demo-secret-two")
+ assert.equal(imageCalls[0].model,calls.at(-1).model)
+ assert.match(imageCalls[0].image,/^data:image\/png;base64,iVBOR/)
+ assert.match(imageCalls[0].text,/预约服务/)
+ assert.doesNotMatch(imageCalls[0].text,/核验附件|iVBOR|base64|invalid.example/)
+ assert.equal(JSON.parse(imageCalls[0].text).figure.line,10)
+ assert.match(imageCalls[0].system,/排除人数/)
+ assert.equal(await page.locator(".manuscript-checks li").count(),17)
+ assert.equal(await page.locator(".image-checks section").count(),2)
+ assert.equal(await page.locator(".image-checks tr").count(),2)
+ assert.equal(await page.locator(".image-checks .equation").count(),2)
+ assert.equal(await page.locator("[data-side],.ai-item,[data-kind]").count(),0)
+ assert.doesNotMatch(await page.innerText("main"),/AI 复核|规则初筛|AI ·|无依据的数字|截断图中数字|截断正文数字|重复使用同一排除数/)
+ await page.click(".image-checks summary")
+ assert.match(await page.innerText(".image-checks"),/100 − 8 − 2 = 90/)
+ assert.match(await page.innerText(".image-checks"),/42 \+ 46 = 88/)
+ assert.match(await page.innerText(".image-checks"),/数值不同/)
+ await page.click(".image-checks summary")
  assert.equal(calls.at(-1).key,"demo-secret-two")
  assert.doesNotMatch(calls.at(-1).text,/核验附件|iVBOR|base64|invalid.example|TEST-002/)
  assert.match(calls.at(-1).text,/预约服务/)
@@ -572,9 +642,14 @@ try{
  await page.locator('.source tr[data-line="7"]').hover()
  assert.match(await page.innerText(".issue.linked"),/表格核对/)
  assert.equal(await page.innerText(".source tr.linked mark"),"预约服务")
- await page.click('[data-side="ai"]')
- assert.equal(await page.locator(".issue:visible").count(),1)
- await page.click('[data-side="all"]')
+ const conflict=page.locator('.issue[data-match="7"][data-figure="10"]')
+ assert.equal(await conflict.count(),1)
+ assert.match(await conflict.innerText(),/插图标注 11，.*第 7 行写作 10/)
+ await conflict.locator("select").selectOption("询问作者")
+ await conflict.locator('[data-jump="10"]').click()
+ assert.equal(await page.locator('.source-row.linked[data-line="10"]').count(),1)
+ assert.equal(await page.locator('.source-row.linked[data-line="7"]').count(),1)
+ assert.equal(await page.locator('.issue.linked[data-figure="10"]').count(),3)
  await page.locator(".source img").evaluate(el=>el.decode())
  await page.locator(".source img").click()
  await page.waitForSelector("dialog.zoom")
@@ -586,10 +661,14 @@ try{
  assert.match(strFromU8(zip["word/document.xml"]),/w:vMerge/)
  assert.match(strFromU8(zip["word/document.xml"]),/w:drawing/)
  assert(Buffer.from(zip["word/media/image1.png"]).equals(img))
+ assert.match(strFromU8(zip["word/document.xml"]),/100 − 8 − 2 = 90/)
+ assert.doesNotMatch(strFromU8(zip["word/document.xml"]),/AI ·|规则初筛|AI 复核/)
  await page.reload()
  await page.waitForSelector(".source table")
  assert.equal(await page.locator(".source img").count(),1)
  assert.equal(calls.length,prior+1)
+ assert.equal(imageCalls.length,1)
+ assert.equal(await conflict.locator("select").inputValue(),"询问作者")
  await click("to1")
  await page.selectOption("#theme","发表定稿")
  await click("run")
@@ -625,8 +704,8 @@ try{
  await click("run")
  await page.waitForSelector(".source table")
  assert.match(await page.innerText(".compare .panel:first-child .pane-title"),/1 张表/)
- assert.match(await page.innerText(".proof-state"),/AI 未完成.*暂不可用/)
- assert.equal(await page.innerText("#review"),"重试 AI 校对")
+ assert.match(await page.innerText(".proof-state"),/审阅未完成.*暂不可用/)
+ assert.equal(await page.innerText("#review"),"重试校对")
  await link("proofread")
  await page.setInputFiles("#file",{name:"new.txt",mimeType:"text/plain",buffer:Buffer.from("随机对照临床试验\n本研究经某医院伦理委员会批准。")})
  await page.getByText("导入成功").waitFor()
@@ -644,6 +723,36 @@ try{
  await click("run")
  await page.waitForSelector(".source img")
  assert.equal(calls.length,prior+2)
+ assert.equal(imageCalls.length,1)
+ await link("proofread")
+ await page.setInputFiles("#file",file)
+ await page.waitForSelector("#replaceMissing:visible")
+ await page.setInputFiles("#replacement",{name:"p.png",mimeType:"image/png",buffer:img})
+ await page.waitForSelector("#replaceMissing",{state:"hidden"})
+ assert.equal(await page.locator("#readDoc img").count(),2)
+ assert.doesNotMatch(await page.innerText("#mediaInfo"),/未导入/)
+ assert.match(await page.innerText("#sendInfo"),/2 张图片.*3 次请求/)
+ await page.uncheck("#reviewImages")
+ await click("run")
+ await page.waitForSelector(".proof-state")
+ assert.match(await page.innerText(".proof-state"),/2 处图形未核对/)
+ assert.equal(imageCalls.length,1)
+ assert.equal(calls.length,prior+3)
+ await link("proofread")
+ await page.check("#reviewImages")
+ let rejected=0
+ await page.route("**/api/figure",r=>{rejected++;return r.fulfill({status:424,json:{error:"未能审阅图片（400）。请检查模型是否支持看图和图片格式。"}})})
+ replies.push(JSON.stringify({issues:[finding]}))
+ await click("run")
+ await page.waitForSelector(".proof-state")
+ assert.equal(rejected,1)
+ assert.match(await page.innerText(".proof-state"),/正文已审阅.*2 处图形未核对/)
+ assert.match(await page.innerText(".suggestions"),/表格核对/)
+ assert.match(await page.innerText(".suggestions"),/是否支持看图/)
+ assert.match(await page.innerText(".suggestions"),/后续图片未发送/)
+ await page.click(".image-checks summary")
+ assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+ console.log("Figure checks, conflicting counts, transcript anchors, replacement, opt-out, partial failure and decision replay OK")
  console.log("Automatic AI, local preflight, paused/failed requests, DOCX tables and images, exports and replay OK")
  }
  await click("configure")

@@ -78,7 +78,7 @@ function metadata(task){
  const {id,i,input,state,at,result}=task
  const first=(result?.article||input.text||"").split("\n").find(x=>x.trim())||""
  const title=(input.title||first.replace(/^[#*\s]+/,"")||input.topic||"未命名稿件").slice(0,80)
- const info=i===0?[input.topic,input.size,result?.run?.model]:i===1?[input.theme,result?.advice?"含 AI 建议":""]:[result?.rows?"初筛 "+result.rows.length+" 项":"",result?.ai?"已 AI 复核":""]
+ const info=i===0?[input.topic,input.size,result?.run?.model]:i===1?[input.theme,result?.advice?"含 AI 建议":""]:[result?.rows?"校对建议 "+(result.count??result.rows.length+(result.ai?.length||0))+" 项":"",result?.audit?.figures.length?"含图文核对":""]
  return {id,i,at,state,title,info:info.filter(Boolean).join(" · ")}
 }
 export async function library({main,esc,names,go,forget}){
