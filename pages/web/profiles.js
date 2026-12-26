@@ -87,20 +87,21 @@ export function manager({esc,bind,go,model,status}){
  function picker(i){
   const current=byId(choices[i])||byId(book.preferred)||all()[0]
   const options=all().map(x=>'<option value="'+esc(x.id)+'" '+(x===current?'selected':'')+'>'+esc(label(x))+(x.id===book.preferred?'（默认）':x.temp?'（临时）':'')+'</option>').join("")
-  return '<div class="api-picker"><label for="taskProfile">本次 AI 任务使用的 API</label><a href="/api-settings">'+(current?'管理配置':'＋ 添加 API')+'</a><select id="taskProfile" data-task="'+i+'" '+(current?'':'disabled')+'>'+(options||'<option>尚未添加配置</option>')+'</select></div>'
+  return '<div class="api-picker"><label for="taskProfile">本次 AI 任务使用的 API</label><a href="/api-settings">'+(current?'管理配置':'＋ 添加 API')+'</a><select id="taskProfile" data-task="'+i+'" '+(current?'':'disabled')+'>'+(options||'<option value="">尚未添加配置</option>')+'</select></div>'
  }
  document.addEventListener("change",e=>{
   if(e.target.id==="taskProfile")choices[e.target.dataset.task]=e.target.value
  })
- async function config(){
-  const select=$("taskProfile"),x=byId(select?.value)
+ async function config(id){
+  const select=$("taskProfile"),x=byId(id??select?.value)
   if(!x)throw Error("请先点击「添加 API」保存一套配置。")
-  select.disabled=true
+  if(select)select.disabled=true
+  if(select)delete choices[select.dataset.task]
   try{
    const key=await unlock(x)
    await patch(x,{used:Date.now()})
    return {provider:x.provider,model:activeModel(x),key}
-  }catch(e){select.disabled=false;throw e}
+  }catch(e){if(select)select.disabled=false;throw e}
  }
  function render(edit=null,msg=""){
   const list=all(),draft=edit||{provider:"deepseek",model:providers.deepseek[1]}
@@ -116,7 +117,7 @@ export function manager({esc,bind,go,model,status}){
     (!x.temp&&x.id!==book.preferred?'<button id="default'+i+'">设为默认</button>':'')+
     '<button id="test'+i+'">测试连接</button><button id="edit'+i+'">编辑</button><button class="danger" id="delete'+i+'">删除</button></div></article>'
   $("main").innerHTML='<div class="num">SCIWEAVER　/　个人设置</div><h1>API 管理</h1>'+
-   '<p>为不同任务保存多套模型配置。仅当前浏览器和当前域名可用，不同步到其他设备。</p>'+
+   '<p>创作、排版和校对自动使用默认配置，可在任务开始前切换。仅当前浏览器和当前域名可用，不同步到其他设备。</p>'+
    '<a href="'+esc(back)+'">← 返回'+(task===null?'工作台':'当前任务')+'</a><div id="status" role="status"></div>'+
    '<div class="api-grid"><section class="panel"><h2>'+(edit?'编辑配置':'新增配置')+'</h2>'+
    '<label>配置名称<input id="profileName" maxlength="40" placeholder="例如，文献初稿" value="'+esc(draft.name)+'"></label>'+

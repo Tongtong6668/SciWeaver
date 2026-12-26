@@ -11,11 +11,14 @@ const asset=(name,data=read(name))=>{
 };
 // A prompt update must invalidate the worker and the entry script as well.
 const worker=asset("engine.js",read("engine.js").replace("__PROMPT_VERSION__",hash(read("runtime/prompts.py"))));
+const withZip=path=>read(path).replace('"/zip.js"',JSON.stringify(asset("zip.js")))
+const manuscript=asset("manuscript.js",withZip("manuscript.js"))
 const app=asset("app.js",read("app.js")
  .replace('"/records.js"',JSON.stringify(asset("records.js")))
- .replace('"/review.js"',JSON.stringify(asset("review.js")))
+ .replace('"/review.js"',JSON.stringify(asset("review.js",read("review.js").replace('"/manuscript.js"',JSON.stringify(manuscript)))))
  .replace('"/profiles.js"',JSON.stringify(asset("profiles.js")))
- .replace('"/zip.js"',JSON.stringify(asset("zip.js")))
+ .replace('"/manuscript.js"',JSON.stringify(manuscript))
+ .replace('"/checks.js"',JSON.stringify(asset("checks.js")))
  .replace('"/engine.js"',JSON.stringify(worker)));
 writeFileSync("dist/index.html",read("index.html")
  .replace('"/style.css"',JSON.stringify(asset("style.css")))

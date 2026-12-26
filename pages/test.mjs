@@ -1,3 +1,4 @@
+import {zipSync,unzipSync,strToU8,strFromU8} from "fflate"
 import {createServer} from "node:http"
 import {readFileSync,existsSync} from "node:fs"
 import {chromium} from "playwright-core"
@@ -56,7 +57,7 @@ const server=createServer(async(req,res)=>{
   if(action==="model"){
    const c=JSON.parse(body)
    calls.push(c)
-   const text=c.text==="测试"?"OK":replies.length?replies.shift():c.provider==="openai"?"排版反馈":'{"issues":[]}'
+   const text=c.text==="测试"?"OK":replies.length?replies.shift():c.text.includes('"lines":')?'{"issues":[]}':"排版反馈"
    return res.end(JSON.stringify({text}))
   }
   if(action==="search")return res.end(JSON.stringify([{title:"One",id:"1"},{title:"Two",id:"2"}]))
@@ -87,6 +88,8 @@ try{
   return route.fulfill({contentType:"application/javascript",body:'document.getElementById("provider").onchange=()=>{}'})
  })
  const delayed=await browser.newPage()
+ delayed.on("pageerror",e=>console.error(e.message))
+ delayed.on("console",e=>{if(e.type()==="error")console.log(e.text().slice(0,180))})
  await delayed.addInitScript(()=>{IDBFactory.prototype.open=()=>({})})
  await delayed.goto(origin+"/api-settings")
  await delayed.waitForSelector("#sessionProfile",{timeout:6000})
@@ -117,11 +120,13 @@ try{
  assert.match(await page.innerText("#preview"),/示例标题/)
  console.log("publication OK")
  await click("to2")
+ await page.click("#supplement summary")
  await page.selectOption("#ethics","缺失或不匹配")
  await click("run")
  await page.waitForSelector(".issue")
  assert.match(await page.innerText("main"),/已暂停/)
  await link("proofread")
+ await page.click("#supplement summary")
  await page.selectOption("#ethics","未核验")
  await click("run")
  await page.waitForSelector("#review")
@@ -222,18 +227,27 @@ try{
  assert(calls.slice(1).every(x=>x.model==="deepseek-flash"))
  assert(calls.every(x=>x.provider==="deepseek"&&x.key==="demo-secret-one"))
  await click("to1")
+ const autoAt=calls.length
  await click("run")
  await page.waitForSelector("#preview")
+ assert.equal(calls.length,autoAt+1)
+ assert.match(await page.innerText(".advisor"),/排版反馈/)
  assert.match(await selected(),/复核/)
  page.on("dialog",d=>d.accept())
  await click("advice")
- await page.getByText("排版反馈",{exact:true}).waitFor()
+ await page.getByText("排版反馈",{exact:true}).first().waitFor()
  assert.equal(calls.at(-1).key,"demo-secret-two")
  await click("to2")
  await click("run")
  await page.waitForSelector("#review")
+ assert.equal(calls.length,autoAt+3)
+ assert.equal(calls.at(-1).key,"demo-secret-two")
+ assert.match(await page.innerText(".proof-state"),/AI 复核 0 项/)
+ await page.click("#retryConfig summary")
  await page.selectOption("#taskProfile",{index:0})
  await click("review")
+ await page.waitForSelector("#review:enabled")
+ assert.equal(calls.length,autoAt+4)
  await page.getByText(/AI 复核 0 项/).waitFor()
  assert.equal(calls.at(-1).key,"demo-secret-one")
  // Exercise a draft that passes source review but still reads like a review article.
@@ -503,6 +517,133 @@ try{
  await link("proofread")
  assert.equal(await page.locator("#again").count(),0)
  console.log("Side-by-side, many-to-one, keyboard/tap, AI validation and saved decisions OK")
+ {
+ // Import mixed Word content with a merged heading, vertical merge and an embedded inline PNG.
+ await page.setViewportSize({width:1440,height:960})
+ await link("proofread")
+ const img=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=","base64")
+ const par=s=>"<w:p><w:r><w:t>"+s+"</w:t></w:r></w:p>"
+ const cell=(s,prop="")=>"<w:tc><w:tcPr>"+prop+"</w:tcPr>"+par(s)+"</w:tc>"
+ const row=(...a)=>"<w:tr>"+a.join("")+"</w:tr>"
+ const doc=zipSync({
+  "word/document.xml":strToU8('<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:a="urn:test-image" xmlns:r="urn:test-rel"><w:body>'+
+    par("图文联动示例")+par("本研究经示例医院伦理委员会批准（批件号：TEST-001）。已取得知情同意。")+
+    par("表1  服务项目与数量")+"<w:tbl>"+row(cell("服务类别"),cell("服务记录",'<w:gridSpan w:val="2"/>'))+
+    row(cell("门诊",'<w:vMerge w:val="restart"/>'),cell("预约服务"),cell("10"))+
+    row(cell("","<w:vMerge/>"),cell("问卷登记"),cell("13"))+"</w:tbl>"+
+    '<w:p><w:r><w:drawing><a:blip r:embed="fig"/></w:drawing></w:r></w:p>'+par("图1 服务分布")+
+    '<w:p><w:r><w:drawing><a:blip r:embed="remote"/></w:drawing></w:r></w:p></w:body></w:document>'),
+  "word/_rels/document.xml.rels":strToU8('<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+    '<Relationship Id="fig" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/p.png"/>'+
+    '<Relationship Id="remote" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" TargetMode="External" Target="https://invalid.example/untrusted"/></Relationships>'),
+  "word/media/p.png":img})
+ const file={name:"graph.docx",mimeType:"application/octet-stream",buffer:Buffer.from(doc)}
+ await page.setInputFiles("#file",file)
+ await page.waitForSelector("#readDoc table")
+ assert.equal(await page.locator("#readDoc tr").count(),3)
+ assert.equal(await page.locator("#readDoc img").count(),1)
+ assert.match(await page.innerText("#mediaInfo"),/1 处图形未导入/)
+ await page.click("#supplement summary")
+ const prior=calls.length
+ const supporting="本稿未一稿多投。核验附件只供本地。\n总文字复制比：18.2%\n编辑部复制比上限："
+ await page.fill("#materials",supporting+"15%")
+ await click("run")
+ await page.waitForSelector(".proof-state")
+ assert.match(await page.innerText(".proof-state"),/已暂停/)
+ assert.match(await page.innerText(".checks"),/超过上限/)
+ assert.equal(calls.length,prior)
+ await link("proofread")
+ await page.click("#supplement summary")
+ await page.fill("#materials",supporting+"21%")
+ await page.check("#keep")
+ const finding={line:7,quote:"预约服务",item:"表格核对",reason:"请复核分类。",action:"与表注对照。",grade:"C"}
+ replies.push(JSON.stringify({issues:[finding]}))
+ await click("run")
+ await page.waitForSelector(".ai-item")
+ assert.equal(calls.length,prior+1)
+ assert.match(await page.innerText(".proof-state"),/AI 复核 1 项/)
+ assert.equal(calls.at(-1).key,"demo-secret-two")
+ assert.doesNotMatch(calls.at(-1).text,/核验附件|iVBOR|base64|invalid.example|TEST-002/)
+ assert.match(calls.at(-1).text,/预约服务/)
+ assert.match(calls.at(-1).text,/图1 服务分布/)
+ assert.match(await page.innerText(".checks"),/检出批号.*检出声明.*未超过上限/)
+ assert.equal(await page.innerText(".source th[colspan]"),"服务记录")
+ assert.equal(await page.innerText(".source td[rowspan]"),"门诊")
+ await page.locator('.source tr[data-line="7"]').hover()
+ assert.match(await page.innerText(".issue.linked"),/表格核对/)
+ assert.equal(await page.innerText(".source tr.linked mark"),"预约服务")
+ await page.click('[data-side="ai"]')
+ assert.equal(await page.locator(".issue:visible").count(),1)
+ await page.click('[data-side="all"]')
+ await page.locator(".source img").evaluate(el=>el.decode())
+ await page.locator(".source img").click()
+ await page.waitForSelector("dialog.zoom")
+ await page.click("dialog.zoom button")
+ const proofDoc=page.waitForEvent("download")
+ await click("word")
+ const zip=unzipSync(readFileSync(await (await proofDoc).path()))
+ assert.match(strFromU8(zip["word/document.xml"]),/w:tbl>/)
+ assert.match(strFromU8(zip["word/document.xml"]),/w:vMerge/)
+ assert.match(strFromU8(zip["word/document.xml"]),/w:drawing/)
+ assert(Buffer.from(zip["word/media/image1.png"]).equals(img))
+ await page.reload()
+ await page.waitForSelector(".source table")
+ assert.equal(await page.locator(".source img").count(),1)
+ assert.equal(calls.length,prior+1)
+ await click("to1")
+ await page.selectOption("#theme","发表定稿")
+ await click("run")
+ await page.waitForSelector("#preview table")
+ assert.equal(calls.length,prior+2)
+ assert.equal(await page.locator("#preview img").count(),1)
+ assert.doesNotMatch(await page.innerHTML("#preview"),/invalid.example|SWBLOCK/)
+ await click("width")
+ await page.setViewportSize({width:375,height:812})
+ assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+ const htmlDoc=page.waitForEvent("download")
+ await click("html")
+ const copy=readFileSync(await (await htmlDoc).path(),"utf8")
+ assert.match(copy,/data:image\/png;base64,/)
+ assert.match(copy,/rowspan="2"/)
+ assert.match(copy,/border-top:2px solid #263738/)
+ assert.doesNotMatch(copy,/border:1px solid #cfdedb/)
+ assert.doesNotMatch(copy,/SWBLOCK|invalid.example/)
+ await page.reload()
+ await page.waitForSelector("#preview table")
+ assert.equal(calls.length,prior+2)
+ await click("to2")
+ await page.check("#localOnly")
+ await click("run")
+ await page.waitForSelector(".source table")
+ assert.match(await page.innerText(".proof-state"),/仅在本机/)
+ assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+ assert.equal(calls.length,prior+2)
+ await link("proofread")
+ await click("toggleRead")
+ await page.fill("#text","服务抽查\n标题\t条目\n门诊\t1\n\n备注")
+ await page.route("**/api/model",r=>r.fulfill({status:424,json:{error:"本次模型暂不可用"}}),{times:1})
+ await click("run")
+ await page.waitForSelector(".source table")
+ assert.match(await page.innerText(".proof-state"),/AI 未完成.*暂不可用/)
+ assert.equal(await page.innerText("#review"),"重试 AI 校对")
+ await link("proofread")
+ await page.setInputFiles("#file",{name:"new.txt",mimeType:"text/plain",buffer:Buffer.from("随机对照临床试验\n本研究经某医院伦理委员会批准。")})
+ await page.getByText("导入成功").waitFor()
+ await click("run")
+ await page.waitForSelector(".proof-state")
+ assert.match(await page.innerText(".proof-state"),/已暂停/)
+ assert.equal(calls.length,prior+2)
+ await link("proofread")
+ await page.fill("#text","表格粘贴测试\n项目\t数量\n样例\t3")
+ await page.setInputFiles("#pictures",{name:"p.png",mimeType:"image/png",buffer:img})
+ await page.waitForSelector("#readDoc img")
+ await page.waitForSelector("#readDoc table")
+ await page.check("#localOnly")
+ await click("run")
+ await page.waitForSelector(".source img")
+ assert.equal(calls.length,prior+2)
+ console.log("Automatic AI, local preflight, paused/failed requests, DOCX tables and images, exports and replay OK")
+ }
  await click("configure")
  await click("delete0")
  await page.getByText("已删除该配置。").waitFor()
@@ -525,5 +666,5 @@ try{
  }
  assert.deepEqual(stale,[])
  console.log("admin, mobile and cached asset upgrade OK")
- }catch(e){console.log((await page.innerText("main")).slice(-380));throw e}
+ }catch(e){console.log((await page.locator("body").innerText({timeout:1200}).catch(()=>"")).slice(-440));throw e}
 }finally{await browser?.close();server.close()}

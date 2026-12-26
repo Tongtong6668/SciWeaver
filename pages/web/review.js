@@ -1,3 +1,4 @@
+import {sourceHtml,structure,counts} from "/manuscript.js"
 const esc=x=>String(x??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;")
 const plain=x=>typeof x==="string"?x.trim():""
 export const editorial="按手机阅读场景检查标题是否具体、开头是否直接回答、上下段是否衔接、长段能否拆分、同层级的做法是否方便扫读、措辞是否自然。避免生硬转场和论文点评。保留数字、单位、条件、证据强度、引文、文献和编号层级。只提出具体且必要的修改，不虚构事实或原句。"
@@ -200,7 +201,7 @@ function markedText(text,rows){
  return out+esc(text.slice(from))
 }
 export function proofView(r,rows){
- const lines=r.text.split("\n")
+ const lines=r.text.split("\n"),doc=structure(r.text,r.media)
  const linked=new Map(),local=[],general=[]
  for(const [i,x] of rows.entries()){
   const n=Number.isInteger(x.line)&&x.line>0&&x.line<=lines.length?x.line:0
@@ -208,31 +209,32 @@ export function proofView(r,rows){
    if(!linked.has(n))linked.set(n,[])
    linked.get(n).push(x)
   }
-  const card='<article class="issue" data-match="'+n+'" '+(n?'tabindex="0"':'')+'>'+
+  const ai=i>=r.rows.length
+  const card='<article class="issue'+(ai?' ai-item':'')+'" data-kind="'+(ai?'ai':'local')+'" data-match="'+n+'" '+(n?'tabindex="0"':'')+'>'+
     '<div class="issue-meta"><span class="grade grade-'+(grades[x.grade]?x.grade:"C")+'">'+esc(grades[x.grade]||"请核对")+'</span>'+
     (n?'<button class="jump" data-jump="'+n+'">第 '+n+' 行 ↗</button>':'<small>全文</small>')+'</div><h4>'+esc(x.item)+'</h4>'+
     pair("原文",x.excerpt,"before")+pair("原因",x.reason)+pair("建议",x.action,"after")+
     '<label>处理意见<select data-n="'+i+'">'+decisions.map(k=>'<option '+((r.decisions[i]||"待核")===k?"selected":"")+'>'+k+'</option>').join("")+'</select></label></article>'
-  if(n)local.push([n,card])
+  if(n)local.push([n,card,ai])
   else general.push(card)
  }
- const source=lines.map((line,i)=>{
-  const issues=linked.get(i+1)
-  return '<div class="source-row'+(issues?" has-note":"")+'" data-line="'+(i+1)+'" '+(issues?'tabindex="0" role="button" aria-label="第 '+(i+1)+' 行，'+issues.length+' 条建议，'+esc(line)+'"':'')+'>'+
-   '<span class="line-no">'+(i+1)+'</span><span class="line-text">'+(issues?markedText(line,issues):esc(line))+'</span></div>'
- }).join("")
- return '<div class="compare"><section class="panel"><div class="pane-title"><h2>原稿</h2><small>'+lines.length+' 行</small></div><p class="hint">悬停或点选带标记的行，查看对应建议。</p>'+
+ const source=sourceHtml(doc,linked,markedText)
+ const mediaInfo=counts(doc)
+ const aiCount=r.ai?.length||0
+ const filter=aiCount?'<div class="switcher findings" aria-label="筛选建议"><button data-side="all" aria-pressed="true">全部 '+rows.length+'</button><button data-side="ai" aria-pressed="false">AI '+aiCount+'</button><button data-side="local" aria-pressed="false">规则 '+r.rows.length+'</button></div>':""
+ return '<div class="compare"><section class="panel"><div class="pane-title"><h2>原稿</h2><small>'+lines.length+' 行'+(mediaInfo?" · "+esc(mediaInfo):"")+'</small></div><p class="hint">悬停或点选带标记的行，查看对应建议。</p>'+
   '<div class="scroll-pane source" aria-label="原稿正文" tabindex="0">'+source+'</div></section>'+
   '<section class="panel"><div class="pane-title"><h2>校对建议</h2><small id="matchInfo">逐行 '+local.length+' 项 · 全文 '+general.length+' 项</small></div>'+
-  '<p class="hint">点行号回到原文。全文事项需单独核对。</p><div class="scroll-pane suggestions" aria-label="校对建议列表" tabindex="0">'+
-  local.sort((a,b)=>a[0]-b[0]).map(x=>x[1]).join("")+
+  '<p class="hint">点行号回到原文。全文事项需单独核对。</p>'+filter+'<div class="scroll-pane suggestions" aria-label="校对建议列表" tabindex="0">'+
+  local.sort((a,b)=>Number(b[2])-Number(a[2])||a[0]-b[0]).map(x=>x[1]).join("")+
   (general.length?'<h3 class="general-title">全文核对 · '+general.length+'</h3>'+general.join(""):"")+
   (!rows.length?'<p>未检出问题，请继续人工核对。</p>':"")+
   '</div></section></div><details class="panel checklist"><summary>完整初筛报告与人工清单</summary><pre>'+esc(r.report)+'</pre></details>'
 }
 export function linkProof(root,showNotes=null){
  const left=root.querySelector(".source"),right=root.querySelector(".suggestions")
- const lines=showNotes?left.querySelector(".reading").children:left.children
+ const lines=showNotes?left.querySelector(".reading").children:[]
+ if(!showNotes)for(const row of left.querySelectorAll("[data-line]"))lines[Number(row.dataset.line)-1]=row
  const index=new Map()
  for(const card of right.querySelectorAll(".issue")){
   const n=Number(card.dataset.match)
@@ -241,15 +243,25 @@ export function linkProof(root,showNotes=null){
   index.get(n).push(card)
  }
  let current=[]
+ const filters=root.querySelectorAll("[data-side]")
+ function filter(kind){
+  filters.forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.side===kind)))
+  right.querySelectorAll("[data-kind]").forEach(el=>el.hidden=kind!=="all"&&el.dataset.kind!==kind)
+  const heading=right.querySelector(".general-title")
+  if(heading)heading.hidden=kind==="ai"
+  right.scrollTop=0
+ }
+ filters.forEach(b=>b.onclick=()=>filter(b.dataset.side))
  function show(n,origin,explicit=false){
   const line=lines[n-1],cards=index.get(n)
   if(!cards||!line)return
   if(showNotes&&right.hidden){if(!explicit)return;showNotes()}
   current.forEach(e=>e.classList.remove("linked"))
+  if(cards.every(c=>c.hidden))filter("all")
   current=[line,...cards]
   current.forEach(e=>e.classList.add("linked"))
-  root.querySelector("#matchInfo").textContent="第 "+n+(showNotes?" 段 · ":" 行 · ")+cards.length+" 项建议"
-  const pane=origin===left?right:left,target=origin===left?cards[0]:line
+  root.querySelector("#matchInfo").textContent="第 "+n+(showNotes?" 段 · ":" 行 · ")+cards.filter(c=>!c.hidden).length+" 项建议"
+  const pane=origin===left?right:left,target=origin===left?cards.find(c=>!c.hidden):line
   const area=pane.getBoundingClientRect(),box=target.getBoundingClientRect()
   if(box.top<area.top||box.bottom>area.bottom||explicit)pane.scrollTop+=box.top-area.top-8
   if(explicit&&matchMedia("(max-width:820px)").matches)pane.closest(".panel").scrollIntoView({block:"start"})
