@@ -267,6 +267,10 @@ export function unified(r){
  return list.sort((a,b)=>(a.line||Infinity)-(b.line||Infinity))
 }
 export function proofState(r,rows=unified(r)){
+ if(r.short){
+  if(r.aiRun?.error)return "短句校对未完成 · "+r.aiRun.error
+  return "短句校对 · "+rows.length+" 条文字建议"+(r.aiRun?.skipped?" · 有建议未能定位":"")+" · 未做全文科学性审核"
+ }
  if(r.paused)return "已暂停校对，请先核实前置风险。未发送稿件。"
  const a=r.aiRun,figs=figureRecords(r)
  const details=["校对建议 "+rows.length+" 项"]
