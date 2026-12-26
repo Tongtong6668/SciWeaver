@@ -187,7 +187,8 @@ export function structure(text,media){
   }
   if(block.width*block.rows.length>12000)throw Error("表格较大，请拆分后导入。")
   for(const row of block.rows)while(row.cells.length<block.width)row.cells.push({text:""})
-  applySpans(block,media?.tables?.[tables++])
+  applySpans(block,media?.tables?.[tables])
+  tables++
   blocks.push(block)
  }
  return {blocks,tables,pictures,images,separators,tableLines,missing:media?.missing||0}
