@@ -112,11 +112,13 @@ try{
  const proofDefault=async()=>{
   assert.equal(await page.inputValue("#taskProfile"),"lab05:qwen3.5-9b")
   assert.equal(await page.locator("#taskProfile").evaluate(el=>el.selectedIndex),0)
+  assert.equal(await page.locator("#labPrivacy,#proofMode,#keep").count(),0)
  }
  const encryptedProof=async()=>{
   await proofDefault()
   await page.waitForSelector("#proofEncryption:visible")
   assert.match(await page.innerText("#proofEncryption"),/强制加密/)
+  assert.match(await page.innerText("#proofEncryption"),/课题组(?:本地)?服务器|本地服务器/)
  }
  const chooseCloud=async(name="复核")=>{
   await proofDefault()
@@ -124,7 +126,21 @@ try{
   assert.equal(await option.count(),1)
   await page.selectOption("#taskProfile",{value:await option.getAttribute("value")})
   assert((await page.textContent("#taskProfile option:checked")).includes(name))
+  assert.equal(await page.locator("#labPrivacy,#proofMode,#keep").count(),0)
+  if(await page.locator("#proofEncryption").count()){
+   assert.match(await page.innerText("#proofEncryption"),/外部 API/)
+   assert.doesNotMatch(await page.innerText("#proofEncryption"),/强制加密/)
+  }
  }
+ // Rewriting an encrypted snapshot would change its IV even for identical content.
+ const localSnapshots=()=>page.evaluate(async()=>{
+  const get=req=>new Promise((resolve,reject)=>{req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})
+  const db=await get(indexedDB.open("sciweaver-manuscripts"))
+  try{
+   const rows=await get(db.transaction("tasks").objectStore("tasks").getAll())
+   return rows.map(row=>[row.id,Array.from(row.iv)])
+  }finally{db.close()}
+ })
  // No production gateway traffic in the local-only and simulated provider tests.
  const labRequests=[]
  await page.route("https://team-sci.weitu888.top/**",route=>{
@@ -166,14 +182,6 @@ try{
  await page.waitForSelector(".card")
  await link("proofread")
  await encryptedProof()
- assert.equal(await page.isChecked("#labPrivacy"),false)
- await page.check("#labPrivacy")
- await encryptedProof()
- assert(await page.isDisabled("#taskProfile"))
- page.once("dialog",d=>d.accept())
- await click("labPrivacy")
- assert.equal(await page.isChecked("#labPrivacy"),false)
- await encryptedProof()
  assert(await page.isEnabled("#taskProfile"))
  await link("layout")
  await page.fill("#text","# 示例标题\n作者甲\n摘要：目的：检查。\n关键词：示例；测试；标题")
@@ -194,6 +202,8 @@ try{
  await encryptedProof()
  await page.check("#localOnly")
  assert.match(await page.innerText("#proofEncryption"),/仅本机处理/)
+ assert.doesNotMatch(await page.innerText("#proofEncryption"),/强制加密/)
+ assert.equal(await page.locator("#labPrivacy,#proofMode,#keep").count(),0)
  await click("run")
  await page.waitForSelector("#review")
  const dl=page.waitForEvent("download")
@@ -550,11 +560,10 @@ try{
  assert.doesNotMatch(await page.inputValue("#text"),/代谢活化/)
  console.log("Source selection, writing quality checks, linked review, both draft versions and export OK")
  await page.setViewportSize({width:1440,height:960})
+ const beforeProof=await localSnapshots()
  await link("proofread")
  await encryptedProof()
  await chooseCloud()
- assert.equal(await page.isChecked("#keep"),false)
- await page.check("#keep")
  await page.fill("#text","校对联动示例\n剂量是10mg，体积12cc。\n\n这里有一个要复核的短语。\n另一个剂量20mg。")
  await click("run")
  await page.waitForSelector(".source-row.has-note")
@@ -582,19 +591,52 @@ try{
  await line2.click()
  assert.equal(await page.locator(".issue.linked").count(),2)
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+ assert.equal(await page.inputValue('.issue[data-match="4"] select'),"已核对")
+ assert(!new URL(page.url()).searchParams.has("record"))
+ assert.deepEqual(await localSnapshots(),beforeProof)
+ // A synthetic older encrypted report must still open without enabling new local saves.
+ await page.evaluate(async issue=>{
+  const id=crypto.randomUUID(),text="旧校对联动示例\n第二行\n第三行\n这里有一个要复核的短语。"
+  const record={id,i:2,at:Date.now(),state:"done",input:{text,media:null},
+   result:{text,rows:[],checks:[],ai:[{...issue,excerpt:issue.quote}],decisions:{0:"已核对"}}}
+  const encode=value=>new TextEncoder().encode(value)
+  const handle=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"])
+  const iv=crypto.getRandomValues(new Uint8Array(12))
+  const cipher=await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:encode(id)},handle,encode(JSON.stringify(record)))
+  const db=await new Promise((resolve,reject)=>{
+   const req=indexedDB.open("sciweaver-manuscripts")
+   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)
+  })
+  try{
+   await new Promise((resolve,reject)=>{
+    const tx=db.transaction("tasks","readwrite")
+    tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error)
+    tx.objectStore("tasks").add({id,handle,iv,cipher})
+   })
+  }finally{db.close()}
+ },issue)
+ const withLegacy=await localSnapshots()
+ assert.equal(withLegacy.length,beforeProof.length+1)
  await click("archives")
- await page.fill("#findTask","校对联动示例")
+ await page.fill("#findTask","旧校对联动示例")
  await page.click("[data-open]")
  await page.waitForSelector('.issue[data-match="4"]')
  assert.equal(await page.inputValue('.issue[data-match="4"] select'),"已核对")
+ await page.selectOption('.issue[data-match="4"] select',"误报")
+ assert.equal(await page.inputValue('.issue[data-match="4"] select'),"误报")
+ await page.reload()
+ await page.waitForSelector('.issue[data-match="4"]')
+ assert.equal(await page.inputValue('.issue[data-match="4"] select'),"已核对")
+ assert.deepEqual(await localSnapshots(),withLegacy)
  await click("archives")
- await page.fill("#findTask","校对联动示例")
+ await page.fill("#findTask","旧校对联动示例")
  await page.click("[data-remove]")
  await page.getByText("没有符合条件的记录。").waitFor()
+ assert.deepEqual(await localSnapshots(),beforeProof)
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
  await link("proofread")
  assert.equal(await page.locator("#again").count(),0)
- console.log("Side-by-side, many-to-one, keyboard/tap, AI validation and saved decisions OK")
+ console.log("Side-by-side, many-to-one, keyboard/tap, AI validation and legacy read-only replay OK")
  {
  // Import mixed Word content with a merged heading, vertical merge and an embedded inline PNG.
  await page.setViewportSize({width:1440,height:960})
@@ -655,7 +697,6 @@ try{
  await page.click("#supplement summary")
  await page.fill("#materials",supporting+"21%")
  await chooseCloud()
- await page.check("#keep")
  const finding={line:7,code:"tables",quote:"预约服务",item:"表格核对",reason:"请复核分类。",action:"与表注对照。",grade:"C"}
  replies.push(JSON.stringify({issues:[finding],checks:{tables:{state:"issue",note:"第 7 行分类需核"},abstract:{state:"na",note:"服务记录表无摘要"}}}))
  await click("run")
@@ -713,7 +754,10 @@ try{
  assert(Buffer.from(zip["word/media/image1.png"]).equals(img))
  assert.match(strFromU8(zip["word/document.xml"]),/100 − 8 − 2 = 90/)
  assert.doesNotMatch(strFromU8(zip["word/document.xml"]),/AI ·|规则初筛|AI 复核/)
- await page.reload()
+ assert.deepEqual(await localSnapshots(),beforeProof)
+ await link("proofread")
+ await encryptedProof()
+ await click("again")
  await page.waitForSelector(".source table")
  assert.equal(await page.locator(".source img").count(),1)
  assert.equal(calls.length,prior+1)
@@ -806,6 +850,12 @@ try{
  assert.match(await page.innerText(".suggestions"),/后续图片未发送/)
  await page.click(".image-checks summary")
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+ const afterDecisions=await localSnapshots()
+ assert(!new URL(page.url()).searchParams.has("record"))
+ await page.reload()
+ await page.waitForSelector('main a[href="/proofread"]')
+ assert.equal(await page.locator(".source,.issue,.image-checks").count(),0)
+ assert.deepEqual(await localSnapshots(),afterDecisions)
  console.log("Figure checks, conflicting counts, transcript anchors, replacement, opt-out, partial failure and decision replay OK")
  console.log("Automatic AI, local preflight, paused/failed requests, DOCX tables and images, exports and replay OK")
  }
