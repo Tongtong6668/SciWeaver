@@ -119,6 +119,9 @@ try{
   await page.waitForSelector("#proofEncryption:visible")
   assert.match(await page.innerText("#proofEncryption"),/强制加密/)
   assert.match(await page.innerText("#proofEncryption"),/课题组(?:本地)?服务器|本地服务器/)
+  assert.match(await page.innerText("#sendInfo"),/上下文窗口 32,768 tokens/)
+  assert.deepEqual(await page.locator("#nav a").allTextContents(),["科普创作","公众号排版","稿件校对","自由对话"])
+  assert.equal(await page.locator('header #lab05-entry').count(),0)
  }
  const chooseCloud=async(name="复核")=>{
   await proofDefault()
@@ -129,6 +132,7 @@ try{
   assert.equal(await page.locator("#labPrivacy,#proofMode,#keep").count(),0)
   if(await page.locator("#proofEncryption").count()){
    assert.match(await page.innerText("#proofEncryption"),/外部 API/)
+   assert.doesNotMatch(await page.innerText("#sendInfo"),/32,768 tokens/)
    assert.doesNotMatch(await page.innerText("#proofEncryption"),/强制加密/)
   }
  }

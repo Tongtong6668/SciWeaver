@@ -7,8 +7,15 @@ window.addEventListener("message",event=>{
   authenticated=event.data?.type==="sw-chat-ready"
 })
 
+const modelSpecs=`<dl class="chat-specs" aria-label="模型与对话参数">
+ <div><dt>上下文窗口</dt><dd>32,768 tokens</dd></div>
+ <div><dt>单次输出上限</dt><dd>4,096 tokens</dd></div>
+ <div><dt>历史对话</dt><dd>最多 8 轮</dd></div>
+ <div><dt>输入上限（含历史）</dt><dd>12,000 字符</dd></div>
+</dl>`
+
 export function showChat(main,title){
- main.innerHTML='<div class="chat-heading"><div><div class="num">自由对话　 /　LAB05</div><h1>'+title+'</h1></div><a href="/proofread">去校对稿件 →</a></div><div class="chat-security"><svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><strong>强制加密</strong><span>隐私模式只控制是否保存记录。</span></div>'
+ main.innerHTML='<div class="chat-heading"><div><div class="num">自由对话　 /　LAB05</div><h1>'+title+'</h1></div><a href="/proofread">去校对稿件 →</a></div>'+modelSpecs+'<div class="chat-security"><svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><strong>强制加密</strong><span>隐私模式只控制是否保存记录。</span></div>'
  if(!chat){
   chat=document.createElement("section")
   chat.id="labChat"

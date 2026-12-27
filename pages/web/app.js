@@ -660,7 +660,7 @@ function entry(i){
    if(i===2)$("imageOption").hidden=!n||off||!selected.value
    const send=n&&$("reviewImages").checked
    if(!off&&i===2&&selected.value===labId){
-    $("sendInfo").textContent=(n?(send?"将一并校对 "+n+" 张图片。":"本次不发送图片。"):"")+"密文经 Cloudflare 转发。稿件和报告自动加密保存到 lab05，仅本人和指定管理员可查看。补充核验材料只在本机处理，请先脱敏。"
+    $("sendInfo").textContent="上下文窗口 32,768 tokens。校对报告会显示本次生成速度。"+(n?(send?"将一并校对 "+n+" 张图片。":"本次不发送图片。"):"")+"密文经 Cloudflare 转发。稿件和报告自动加密保存到 lab05，仅本人和指定管理员可查看。补充核验材料只在本机处理，请先脱敏。"
     return
    }
    $("sendInfo").textContent=off?"仅在本机处理，不发送稿件。":selected.value?i===2?
