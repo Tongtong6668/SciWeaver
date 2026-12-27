@@ -15,10 +15,24 @@ const modelSpecs=`<dl class="chat-specs" aria-label="模型与对话参数">
 </dl>`
 
 export function showChat(main,title){
- main.innerHTML='<div class="chat-heading"><h1>'+title+'</h1>'+
+ main.innerHTML='<div class="chat-heading"><h1><button id="chatInfo" type="button" aria-haspopup="dialog" aria-controls="chatDetails" title="查看模型参数和隐私说明">'+
+  '<span>Qwen3.5-9B</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></h1>'+
   '<div class="chat-tools"><span class="chat-security" title="传输始终加密，隐私模式只控制是否保存记录。"><svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>强制加密</span>'+
   '<a class="open-chat" href="'+team+'/portal/chat" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">新窗口打开 ↗</a>'+
-  '<a href="/proofread">去校对稿件 →</a></div></div>'+modelSpecs
+  '<a href="/proofread">去校对稿件 →</a></div></div>'+
+  '<dialog id="chatDetails" aria-labelledby="chatDetailsTitle"><div><h2 id="chatDetailsTitle">'+title+'</h2><button type="button" aria-label="关闭模型说明">关闭</button></div>'+
+  modelSpecs+'<p>提交前请先脱敏。内容在浏览器加密，经 Cloudflare 转发至 lab05 处理。常规对话和校对记录加密保存，仅本人和指定管理员可查看。隐私模式不记录对话。</p>'+
+  '<button type="button" class="chat-reset">清空会话</button></dialog>'
+ const details=main.querySelector("#chatDetails")
+ main.querySelector("#chatInfo").onclick=()=>details.showModal()
+ details.querySelector("button").onclick=()=>details.close()
+ details.querySelector(".chat-reset").onclick=()=>document.getElementById("reset").click()
+ details.addEventListener("click",e=>{
+  if(e.target===details){
+   const r=details.getBoundingClientRect()
+   if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)details.close()
+  }
+ })
  if(!chat){
   chat=document.createElement("section")
   chat.id="labChat"

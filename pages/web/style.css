@@ -265,54 +265,66 @@ main:has(.proof-state) .compare .panel{height:clamp(450px,calc(100dvh - 336px),9
 .chat-links a{color:#08665e;font-weight:600;font-size:15px}
 .chat-links .primary{background:#08756b;color:white;padding:10px 20px;border-radius:10px;font-size:16px}
 .chat-links .primary:hover{background:#095c56}
-/* In chat, the embedded conversation gets the remaining viewport height.
-   Keep a usable minimum for landscape phones and onscreen keyboards. */
+/* The transcript takes the remaining viewport, including on short phones. */
 body:has(> #main.chat-page){
  --chat-width:min(1440px,94%);display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;
- height:100vh;height:100dvh;min-height:650px
+ height:100vh;height:100dvh;min-height:0;
+ padding:env(safe-area-inset-top,0px) 0 max(5px,env(safe-area-inset-bottom,0px))
 }
 body:has(> #main.chat-page)>header nav,
 body:has(> #main.chat-page)>footer,#main.chat-page,#labChat{width:var(--chat-width,min(1440px,94%));margin:0 auto;min-width:0}
-body:has(> #main.chat-page)>header nav{min-height:60px;padding-block:8px}
-body:has(> #main.chat-page)>footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 0;line-height:1.5}
-body:has(> #main.chat-page)>footer button{flex:none;margin:0;padding:4px 10px;font-size:13px}
-#main.chat-page{padding:14px 0 8px;min-height:0}
+body:has(> #main.chat-page)>header nav{min-height:48px;padding-block:5px;row-gap:3px}
+body:has(> #main.chat-page)>header #configure{padding:4px 10px}
+body:has(> #main.chat-page)>footer{display:none}
+#main.chat-page{padding:3px 0;min-height:0}
 .chat-heading,.chat-tools,.lab-login>div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.chat-heading h1{font-size:clamp(20px,2vw,26px);line-height:1.3;letter-spacing:-.4px;margin:0;overflow-wrap:anywhere}
-.chat-tools{gap:18px;font-size:14px;line-height:1.45}
+.chat-heading h1{font-size:18px;line-height:1.3;margin:0}
+#chatInfo{display:flex;align-items:center;gap:4px;padding:4px 6px 4px 0;border:0;background:none;font:inherit;letter-spacing:-.3px;min-height:34px}
+#chatInfo:hover{color:#08756b}
+#chatInfo svg{color:#36746c}
+.chat-tools{gap:16px;font-size:13px;line-height:1.45}
 .chat-tools a{color:#08685f;font-weight:600}
 .chat-tools a:hover{text-decoration:underline;text-underline-offset:4px}
-.chat-specs{display:flex;align-items:center;gap:8px clamp(20px,3vw,46px);margin:8px 0 0;padding:0;line-height:1.55;flex-wrap:wrap}
-.chat-specs div{display:flex;align-items:baseline;gap:7px}
-.chat-specs dt{color:#506b69;font-size:14px}
-.chat-specs dd{margin:0;color:#095f58;font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}
+#chatDetails{width:min(460px,94vw);max-height:90dvh;padding:18px;overflow:auto}
+#chatDetails>div,.chat-specs div{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#chatDetails h2{margin:0;font-size:17px;line-height:1.4;overflow-wrap:anywhere}
+#chatDetails p{font-size:14px;margin:10px 0 14px}
+#chatDetails button{padding:6px 10px;flex:none}
+.chat-specs{margin:12px 0 0;font-size:14px}
+.chat-specs div{padding:6px 0;border-bottom:1px solid #e3ece9}
+.chat-specs dt{color:#506b69}
+.chat-specs dd{margin:0;color:#095f58;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
 #labChat{min-height:0;align-self:stretch}
 #labChat iframe,.lab-login iframe{display:block;width:100%;border:0;background:#f5f7f6}
 #labChat iframe{height:100%;min-height:0}
 @supports not selector(body:has(main)){#labChat iframe{height:max(580px,calc(100vh - 210px))}}
-@media(max-width:980px){
- .chat-specs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
- .chat-specs div{display:block}
- .chat-tools{gap:12px}
- body:has(> #main.chat-page)>header nav{row-gap:6px}
- body:has(> #main.chat-page){min-height:715px}
-}
 @media(max-width:700px){
- body:has(> #main.chat-page){--chat-width:94%;min-height:735px}
- #main.chat-page{padding:10px 0 6px}
- .chat-heading,.chat-tools{gap:6px}
- .chat-tools{width:100%;font-size:13px}
- .chat-specs{grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
- .chat-specs div{display:flex;gap:4px;flex-wrap:wrap}
- .chat-specs dt,.chat-specs dd{font-size:13px}
- body:has(> #main.chat-page)>footer{font-size:12px}
+ body:has(> #main.chat-page){--chat-width:95%}
+ body:has(> #main.chat-page)>header .brand svg{width:28px}
+ body:has(> #main.chat-page)>header nav{padding-block:4px;row-gap:2px}
+ body:has(> #main.chat-page)>header #configure{padding:3px 7px}
+ #main.chat-page{padding:0}
+ .chat-heading{gap:4px}
+ .chat-heading h1{font-size:16px}
+ .chat-tools{gap:12px;font-size:12px}
+ .chat-tools a[href="/proofread"]{display:none}
+ #chatDetails{padding:14px}
+ .chat-specs{font-size:13px}
 }
-@media(max-width:470px){.chat-specs div{display:block}.chat-specs dd{font-size:14px}}
 @media(max-width:380px){
  body:has(> #main.chat-page)>header .brand{font-size:16px;gap:4px}
  body:has(> #main.chat-page)>header .brand svg{width:26px}
- body:has(> #main.chat-page)>header nav{gap:6px;font-size:13px}
- body:has(> #main.chat-page)>header #configure{padding:5px}
+ body:has(> #main.chat-page)>header nav{gap:2px 6px;font-size:13px}
+ body:has(> #main.chat-page)>header #configure{padding:3px 5px}
+ .chat-tools{gap:6px}
+ .chat-tools .proof-lock{width:14px}
+}
+@media(max-height:480px) and (min-width:701px){
+ body:has(> #main.chat-page)>header #nav{order:0;width:auto;gap:10px;font-size:14px;margin:0 auto}
+ body:has(> #main.chat-page)>header nav{min-height:40px;padding-block:3px}
+ body:has(> #main.chat-page)>header .brand{font-size:17px;margin-right:0}
+ body:has(> #main.chat-page)>header .brand svg{width:26px}
+ #main.chat-page{padding:0}
 }
 .lab-login{width:min(540px,96vw);padding:16px;border-radius:16px;max-height:94dvh;overflow:auto}
 .lab-login::backdrop{background:#0c302d70}
