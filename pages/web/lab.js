@@ -15,12 +15,15 @@ const modelSpecs=`<dl class="chat-specs" aria-label="模型与对话参数">
 </dl>`
 
 export function showChat(main,title){
- main.innerHTML='<div class="chat-heading"><div><div class="num">自由对话　 /　LAB05</div><h1>'+title+'</h1></div><a href="/proofread">去校对稿件 →</a></div>'+modelSpecs+'<div class="chat-security"><svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><strong>强制加密</strong><span>隐私模式只控制是否保存记录。</span></div>'
+ main.innerHTML='<div class="chat-heading"><h1>'+title+'</h1>'+
+  '<div class="chat-tools"><span class="chat-security" title="传输始终加密，隐私模式只控制是否保存记录。"><svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>强制加密</span>'+
+  '<a class="open-chat" href="'+team+'/portal/chat" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">新窗口打开 ↗</a>'+
+  '<a href="/proofread">去校对稿件 →</a></div></div>'+modelSpecs
  if(!chat){
   chat=document.createElement("section")
   chat.id="labChat"
   chat.setAttribute("aria-label",title)
-  chat.innerHTML='<iframe title="'+title+' · 自由对话" allow="clipboard-write" referrerpolicy="no-referrer" src="'+team+'/portal/chat"></iframe><div class="lab-help"><small>注册后即可使用，无需个人 API Key。请先将资料脱敏。</small><a rel="noopener noreferrer" target="_blank" href="'+team+'/portal/chat">在新窗口打开 ↗</a></div>'
+  chat.innerHTML='<iframe title="'+title+' · 自由对话" allow="clipboard-write" referrerpolicy="no-referrer" src="'+team+'/portal/chat"></iframe>'
   main.after(chat)
  }else if(!authenticated){const frame=chat.querySelector("iframe");frame.src=team+"/portal/chat"}
  chat.hidden=false
