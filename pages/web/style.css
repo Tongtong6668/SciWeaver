@@ -298,3 +298,24 @@ main:has(.proof-state) .compare .panel{height:clamp(450px,calc(100dvh - 336px),9
 }
 @media(max-width:420px){#nav,#lab05-entry{font-size:13px;gap:3px}#nav{flex-wrap:wrap}#lab05-card{display:block}.chat-symbol{display:none}.chat-links{margin-top:14px}.chat-copy h2{font-size:19px}}
 @media(max-width:360px){#nav{display:grid;grid-template-columns:repeat(3,auto);row-gap:8px}}
+
+#proofSecurity,#proofEncryption,.chat-security{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#proofSecurity{justify-content:space-between;padding:12px 16px;background:#eaf5f1;border:1px solid #cfe4dd;border-radius:12px;margin:0 0 -5px}
+#proofEncryption,.chat-security{font-size:14px;color:#41625d;line-height:1.55}
+.proof-lock{color:#08756b;flex:none}
+#proofEncryption strong,.chat-security strong{font-size:15px;color:#056659}
+#proofEncryption[data-route="external"] strong,#proofEncryption[data-route="external"]{color:#804a0a}
+#proofEncryption:not([data-route="lab"]) svg{display:none}
+#proofSecurity:has([data-route="external"]){background:#fff5e4;border-color:#f0d5ac}
+#proofSecurity:has([data-route="local"]){background:#eef2f1;border-color:#dce5e3}
+#proofMode{background:white;padding:7px 12px;border:1px solid #c9ded8;border-radius:8px;cursor:pointer;margin:0;font-weight:550;line-height:1.55}
+#proofMode:has(:checked){color:#234b77;border-color:#adcae7;background:#edf4ff}
+#proofMode input{margin:0 2px 0 0;flex:none}
+.chat-security{margin:12px 0 0}
+@media (max-width:700px){
+ #proofEncryption span,.chat-security span{flex-basis:100%}
+ #proofSecurity{padding:12px;gap:12px}
+ #proofMode{width:100%}
+ #proofEncryption,.chat-security{row-gap:4px}
+}
+#taskProfile[data-private]:disabled{opacity:1;color:#234b77}

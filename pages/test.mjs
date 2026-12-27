@@ -102,13 +102,35 @@ const server=createServer(async(req,res)=>{
 server.listen(18764,"127.0.0.1")
 let browser
 try{
- browser=await chromium.launch({executablePath:process.env.CHROME_PATH})
+ browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:["--disable-background-networking","--disable-component-update","--no-proxy-server","--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"]})
  const page=await browser.newPage()
  page.setDefaultTimeout(18000)
  page.on("pageerror",e=>console.log(e.message))
  page.on("console",m=>{if(m.type()==="error")console.log(m.text().slice(0,200))})
  const click=id=>page.click("#"+id)
  const link=name=>page.locator('#nav a[href="/'+name+'"]').click()
+ const proofDefault=async()=>{
+  assert.equal(await page.inputValue("#taskProfile"),"lab05:qwen3.5-9b")
+  assert.equal(await page.locator("#taskProfile").evaluate(el=>el.selectedIndex),0)
+ }
+ const encryptedProof=async()=>{
+  await proofDefault()
+  await page.waitForSelector("#proofEncryption:visible")
+  assert.match(await page.innerText("#proofEncryption"),/强制加密/)
+ }
+ const chooseCloud=async(name="复核")=>{
+  await proofDefault()
+  const option=page.locator("#taskProfile option").filter({hasText:name})
+  assert.equal(await option.count(),1)
+  await page.selectOption("#taskProfile",{value:await option.getAttribute("value")})
+  assert((await page.textContent("#taskProfile option:checked")).includes(name))
+ }
+ // No production gateway traffic in the local-only and simulated provider tests.
+ const labRequests=[]
+ await page.route("https://team-sci.weitu888.top/**",route=>{
+  labRequests.push(route.request().url())
+  return route.abort()
+ })
  try{
  // Simulate a returning browser with previous unversioned scripts cached.
  const stale=[]
@@ -142,6 +164,17 @@ try{
  console.log("Blocked storage fallback OK")
  await page.goto(origin)
  await page.waitForSelector(".card")
+ await link("proofread")
+ await encryptedProof()
+ assert.equal(await page.isChecked("#labPrivacy"),false)
+ await page.check("#labPrivacy")
+ await encryptedProof()
+ assert(await page.isDisabled("#taskProfile"))
+ page.once("dialog",d=>d.accept())
+ await click("labPrivacy")
+ assert.equal(await page.isChecked("#labPrivacy"),false)
+ await encryptedProof()
+ assert(await page.isEnabled("#taskProfile"))
  await link("layout")
  await page.fill("#text","# 示例标题\n作者甲\n摘要：目的：检查。\n关键词：示例；测试；标题")
  await click("run")
@@ -149,6 +182,7 @@ try{
  assert.match(await page.innerText("#preview"),/示例标题/)
  console.log("publication OK")
  await click("to2")
+ await encryptedProof()
  await page.click("#supplement summary")
  await page.selectOption("#ethics","缺失或不匹配")
  await click("run")
@@ -157,6 +191,9 @@ try{
  await link("proofread")
  await page.click("#supplement summary")
  await page.selectOption("#ethics","未核验")
+ await encryptedProof()
+ await page.check("#localOnly")
+ assert.match(await page.innerText("#proofEncryption"),/仅本机处理/)
  await click("run")
  await page.waitForSelector("#review")
  const dl=page.waitForEvent("download")
@@ -262,20 +299,28 @@ try{
  assert.equal(calls.length,autoAt+1)
  assert.match(await page.innerText(".advisor"),/排版反馈/)
  assert.match(await selected(),/复核/)
- page.on("dialog",d=>d.accept())
+ const confirmations=[]
+ page.on("dialog",d=>{if(d.type()==="confirm")confirmations.push(d.message());return d.accept()})
  await click("advice")
  await page.getByText("排版反馈",{exact:true}).first().waitFor()
  assert.equal(calls.at(-1).key,"demo-secret-two")
  await click("to2")
+ await encryptedProof()
+ const beforeCloud=confirmations.length
+ await chooseCloud()
+ assert.match(await page.innerText("#proofEncryption"),/外部 API/)
  await click("run")
  await page.waitForSelector("#review")
+ assert(confirmations.slice(beforeCloud).some(text=>text.includes("复核")))
  assert.equal(calls.length,autoAt+3)
  assert.equal(calls.at(-1).key,"demo-secret-two")
  assert.match(await page.innerText(".proof-state"),/校对建议 .*正文已审阅/)
  await page.click("#retryConfig summary")
- await page.selectOption("#taskProfile",{index:0})
+ const beforeRetry=confirmations.length
+ await chooseCloud("科普写作")
  await click("review")
  await page.waitForSelector("#review:enabled")
+ assert(confirmations.slice(beforeRetry).some(text=>text.includes("科普写作")))
  assert.equal(calls.length,autoAt+4)
  await page.getByText(/校对建议 .*正文已审阅/).waitFor()
  assert.equal(calls.at(-1).key,"demo-secret-one")
@@ -506,6 +551,8 @@ try{
  console.log("Source selection, writing quality checks, linked review, both draft versions and export OK")
  await page.setViewportSize({width:1440,height:960})
  await link("proofread")
+ await encryptedProof()
+ await chooseCloud()
  assert.equal(await page.isChecked("#keep"),false)
  await page.check("#keep")
  await page.fill("#text","校对联动示例\n剂量是10mg，体积12cc。\n\n这里有一个要复核的短语。\n另一个剂量20mg。")
@@ -523,6 +570,8 @@ try{
  assert(await line2.evaluate(el=>el.classList.contains("linked")))
  const issue={line:4,grade:"B",item:"用词",quote:"要复核的短语",reason:"读者不易理解",action:"改为常用词"}
  replies.push(JSON.stringify({issues:[issue,{...issue,line:1}]}))
+ await page.click("#retryConfig summary")
+ await chooseCloud()
  await click("review")
  await page.waitForSelector('.issue[data-match="4"]')
  await page.locator('[data-line="4"]').hover()
@@ -605,6 +654,7 @@ try{
  await link("proofread")
  await page.click("#supplement summary")
  await page.fill("#materials",supporting+"21%")
+ await chooseCloud()
  await page.check("#keep")
  const finding={line:7,code:"tables",quote:"预约服务",item:"表格核对",reason:"请复核分类。",action:"与表注对照。",grade:"C"}
  replies.push(JSON.stringify({issues:[finding],checks:{tables:{state:"issue",note:"第 7 行分类需核"},abstract:{state:"na",note:"服务记录表无摘要"}}}))
@@ -691,6 +741,7 @@ try{
  await page.waitForSelector("#preview table")
  assert.equal(calls.length,prior+2)
  await click("to2")
+ await encryptedProof()
  await page.check("#localOnly")
  await click("run")
  await page.waitForSelector(".source table")
@@ -698,6 +749,7 @@ try{
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
  assert.equal(calls.length,prior+2)
  await link("proofread")
+ await chooseCloud()
  await click("toggleRead")
  await page.fill("#text","服务抽查\n标题\t条目\n门诊\t1\n\n备注")
  await page.route("**/api/model",r=>r.fulfill({status:424,json:{error:"本次模型暂不可用"}}),{times:1})
@@ -725,6 +777,7 @@ try{
  assert.equal(calls.length,prior+2)
  assert.equal(imageCalls.length,1)
  await link("proofread")
+ await chooseCloud()
  await page.setInputFiles("#file",file)
  await page.waitForSelector("#replaceMissing:visible")
  await page.setInputFiles("#replacement",{name:"p.png",mimeType:"image/png",buffer:img})
@@ -739,6 +792,7 @@ try{
  assert.equal(imageCalls.length,1)
  assert.equal(calls.length,prior+3)
  await link("proofread")
+ await chooseCloud()
  await page.check("#reviewImages")
  let rejected=0
  await page.route("**/api/figure",r=>{rejected++;return r.fulfill({status:424,json:{error:"未能审阅图片（400）。请检查模型是否支持看图和图片格式。"}})})
@@ -776,6 +830,7 @@ try{
  assert(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
  }
  assert.deepEqual(stale,[])
+ assert.deepEqual(labRequests,[])
  console.log("admin, mobile and cached asset upgrade OK")
  }catch(e){console.log((await page.locator("body").innerText({timeout:1200}).catch(()=>"")).slice(-440));throw e}
 }finally{await browser?.close();server.close()}

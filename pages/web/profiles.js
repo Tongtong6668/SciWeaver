@@ -87,15 +87,16 @@ export function manager({esc,bind,go,model,status}){
   task=$("taskProfile")?.dataset.task??null
  }
  function picker(i){
-  const lab=i===2,chosen=lab&&choices[i]===labId
-  const current=chosen?null:byId(choices[i])||byId(book.preferred)||all()[0]
-  const options=all().map(x=>'<option value="'+esc(x.id)+'" '+(x===current?'selected':'')+'>'+esc(label(x))+(x.id===book.preferred?'（默认）':x.temp?'（临时）':'')+'</option>').join("")
-  const local=lab?'<option value="'+labId+'"'+(chosen?' selected':'')+'>'+labName+'</option>':''
-  const empty=lab?'本机校对（不调用模型）':'尚未添加配置'
-  return '<div class="api-picker"><label for="taskProfile">'+(lab?'本次校对使用的模型':'本次 AI 任务使用的 API')+'</label><a href="/api-settings">'+(all().length?'管理配置':'＋ 添加 API')+'</a><select id="taskProfile" data-task="'+i+'" '+(current||lab?'':'disabled')+'>'+(options||'<option value="">'+empty+'</option>')+local+'</select></div>'
+  // Proofreading always starts with the lab gateway. An API preference for
+  // writing must never silently route a manuscript to an external provider.
+  const lab=i===2
+  const current=lab?null:byId(choices[i])||byId(book.preferred)||all()[0]
+  const options=all().map(x=>'<option value="'+esc(x.id)+'" '+(x===current?'selected':'')+'>'+esc(label(x))+(lab?'（外部 API）':x.id===book.preferred?'（默认）':x.temp?'（临时）':'')+'</option>').join("")
+  const local=lab?'<option value="'+labId+'" selected>'+labName+'（默认）</option>':''
+  return '<div class="api-picker"><label for="taskProfile">'+(lab?'本次校对使用的模型':'本次 AI 任务使用的 API')+'</label><a href="/api-settings">'+(all().length?'管理配置':'＋ 添加 API')+'</a><select id="taskProfile" autocomplete="off" data-task="'+i+'" '+(current||lab?'':'disabled')+'>'+local+(options||(!lab?'<option value="">尚未添加配置</option>':''))+'</select></div>'
  }
  document.addEventListener("change",e=>{
-  if(e.target.id==="taskProfile")choices[e.target.dataset.task]=e.target.value
+  if(e.target.id==="taskProfile"&&e.target.dataset.task!=="2")choices[e.target.dataset.task]=e.target.value
  })
  async function config(id){
   const select=$("taskProfile"),x=byId(id??select?.value)
@@ -118,11 +119,11 @@ export function manager({esc,bind,go,model,status}){
     '<small>'+(x.tested?(x.passed?'测试成功':'测试失败')+' · '+date(x.tested):'未测试')+
     '<br>最近调用　'+(x.used?date(x.used):'暂无')+'</small>'+
     (x.tested&&!x.passed?'<p class="api-error" role="status">'+esc(x.reason||"请重新测试以查看具体原因。")+'</p>':'')+
-    '<div class="actions"><button id="use'+i+'">使用此配置</button>'+
+    '<div class="actions"><button id="use'+i+'">'+(task==="2"?"返回校对页选择":"使用此配置")+'</button>'+
     (!x.temp&&x.id!==book.preferred?'<button id="default'+i+'">设为默认</button>':'')+
     '<button id="test'+i+'">测试连接</button><button id="edit'+i+'">编辑</button><button class="danger" id="delete'+i+'">删除</button></div></article>'
   $("main").innerHTML='<div class="num">SCIWEAVER　/　个人设置</div><h1>API 管理</h1>'+
-   '<p>创作、排版和校对自动使用默认配置，可在任务开始前切换。仅当前浏览器和当前域名可用，不同步到其他设备。</p>'+
+   '<p>创作和排版使用默认 API。稿件校对和复审默认使用课题组 Qwen，发送前强制加密。如需外部 API，请在校对页单独选择。仅当前浏览器和当前域名可用，不同步到其他设备。</p>'+
    '<a href="'+esc(back)+'">← 返回'+(task===null?'工作台':'当前任务')+'</a><div id="status" role="status"></div>'+
    '<div class="api-grid"><section class="panel"><h2>'+(edit?'编辑配置':'新增配置')+'</h2>'+
    '<label>配置名称<input id="profileName" maxlength="40" placeholder="例如，文献初稿" value="'+esc(draft.name)+'"></label>'+
@@ -171,15 +172,15 @@ export function manager({esc,bind,go,model,status}){
    }
    temporary=temporary.filter(y=>y.id!==x.id)
    if(temp)temporary.unshift({...x,key,temp:true})
-   if(task!==null)choices[task]=x.id
-   render(null,(temp?"已临时添加":"已保存")+"「"+name+"」"+(task===null?"。":"，返回任务后将使用此配置。"))
+   if(task!==null&&task!=="2")choices[task]=x.id
+   render(null,(temp?"已临时添加":"已保存")+"「"+name+"」"+(task===null?"。":task==="2"?"。如需使用，请返回校对页选择。":"，返回任务后将使用此配置。"))
   }
   bind("saveProfile",()=>save(false))
   bind("sessionProfile",()=>save(true))
   bind("cancel",()=>render())
   list.forEach((x,i)=>{
    bind("edit"+i,()=>{render(x);$("profileName").focus()})
-   bind("use"+i,()=>{choices[task??0]=x.id;go(task===null?"/writer":back)})
+   bind("use"+i,()=>{if(task!=="2")choices[task??0]=x.id;go(task===null?"/writer":back)})
    bind("default"+i,async()=>{await update(book.items,x.id);choices={};render(null,"已设为默认配置。")})
    bind("delete"+i,async()=>{
     if(!confirm("删除「"+x.name+"」及其密钥？"))return

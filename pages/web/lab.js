@@ -8,7 +8,7 @@ window.addEventListener("message",event=>{
 })
 
 export function showChat(main,title){
- main.innerHTML='<div class="chat-heading"><div><div class="num">自由对话　 /　LAB05</div><h1>'+title+'</h1></div><a href="/proofread">去校对稿件 →</a></div>'
+ main.innerHTML='<div class="chat-heading"><div><div class="num">自由对话　 /　LAB05</div><h1>'+title+'</h1></div><a href="/proofread">去校对稿件 →</a></div><div class="chat-security"><svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><strong>强制加密</strong><span>隐私模式只控制是否保存记录。</span></div>'
  if(!chat){
   chat=document.createElement("section")
   chat.id="labChat"
@@ -22,11 +22,13 @@ export function hideChat(){if(chat)chat.hidden=true}
 
 export async function labReview(r,include,status,short=false){
  if(r.paused)throw Error("前置核对尚未通过。")
+ if(!window.isSecureContext||!globalThis.crypto?.subtle)throw Error("当前浏览器不支持安全加密，稿件未发送。")
  const used=new Set(Array.from(r.text.matchAll(/【插图(\d+)】/g),x=>Number(x[1])))
  // Never spread the draft, the report, API configuration or supplemental
  // documents across origins. Only referenced, selected pictures may leave.
  const media=r.media?{tables:r.media.tables||[],pictures:(r.media.pictures||[]).map((uri,i)=>include&&used.has(i+1)?uri:"")}:null
- const packet={text:r.text,media,reviewImages:!!include,short,rows:r.rows,
+ const privacy=r.privacy===true
+ const packet={text:r.text,media,reviewImages:!!include,short,privacy,rows:r.rows,
   checks:(r.checks||[]).map(({name,state})=>({name,state}))}
  const dialog=document.createElement("dialog")
  dialog.className="lab-login"
@@ -44,23 +46,28 @@ export async function labReview(r,include,status,short=false){
    const ready=event=>{
     if(event.origin!==team||event.source!==frame.contentWindow||event.data?.type!=="sw-proof-ready"||event.ports.length!==1||port)return
     port=event.ports[0]
+    if(event.data.sealed!==true||(privacy&&event.data.privacy!==true)){
+     reject(Error("工作台尚未启用所需的内容加密或隐私保护，稿件未发送。请刷新工作台和本页后重试。"))
+     return
+    }
     clearTimeout(show)
     dialog.close()
     clearTimeout(timeout)
     const start=Date.now()
-    let step="正在提交给 lab05"
+    let step=privacy?"正在加密提交 · 隐私模式":"正在加密提交给 lab05"
     const update=()=>status("Qwen3.5-9B · "+step+" · 已用 "+Math.floor((Date.now()-start)/1000)+" 秒")
     update()
     ticker=setInterval(update,1000)
     const reset=()=>{
      clearTimeout(timeout)
-     timeout=setTimeout(()=>reject(Error("lab05 长时间没有响应，请在课题组历史记录中核对任务。")),1100000)
+     timeout=setTimeout(()=>reject(Error(privacy?"lab05 长时间没有响应。隐私模式不保存历史，请稍后重试。":"lab05 长时间没有响应，请在课题组历史记录中核对任务。")),1100000)
     }
     reset()
     port.onmessage=({data})=>{
      if(data?.error)return reject(Error(data.error))
      if(data?.message){step=data.message;update();reset();return}
      if(!data?.result?.aiRun)return reject(Error("未收到有效的本地模型结果。"))
+     if(data.result.privacy!==privacy||(privacy&&data.result.saved!==false))return reject(Error("未能确认校对的隐私设置，请联系管理员。"))
      resolve(data.result)
     }
     port.onmessageerror=()=>reject(Error("无法读取本次校对响应。"))

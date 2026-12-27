@@ -12,6 +12,8 @@ const routes=["writer","layout","proofread"],names=["科普创作","公众号排
 const desc=["从一个生活中的疑问写起，用日常语言讲清健康知识，附上可核对的来源。","保留 Word 图表和题注，按公众号样式预览并查看 AI 排版建议。","先核对前置材料，再逐项检查全文和图表。点选正文、表格行或图片可定位相关建议。"]
 const drafts=[{topic:"",term:"",size:"中篇"},{text:"",media:null,theme:"发表定稿",credits:"",url:"",title:"",author:""},{text:"",media:null,materials:"",ethics:"未核验",submission:"未核验",similarity:"",limit:""}]
 const results=[]
+let proofPrivate=false
+window.addEventListener("pageshow",e=>{if(e.persisted&&proofPrivate)location.reload()})
 const savedOptions=[true,true,false]
 const currentTasks=[]
 const keepWarnings=new Set()
@@ -25,13 +27,13 @@ function forget(id){
  keepWarnings.delete(id)
 }
 async function persist(task){
- if(!task)return
+ if(!task||task.input?.privacy||task.result?.privacy)return
  const saved=await storeTask(task)
  if(saved)keepWarnings.delete(task.id)
  else keepWarnings.add(task.id)
 }
 function setSnapshot(task,result){
- if(!task)return
+ if(!task||result?.privacy)return
  // Store the layout source, settings and advice, never restore executable HTML from storage.
  const {media,...plain}=result
  task.result=task.i===1?{advice:result.advice,previous:result.previous,aiRun:result.aiRun}:plain
@@ -52,6 +54,7 @@ async function recall(id,edit=false){
   const task=await getTask(id)
   if(location.href!==marker)return
   const {i,input,result}=task
+  if(i===2&&proofPrivate){go("/proofread");status("请先退出校对隐私模式，再打开原有的校对记录。");return}
   if(edit){
    if(Object.entries(drafts[i]).some(([k,v])=>v!==input[k])&&(drafts[i].text||drafts[i].topic)&&!confirm("用这份记录替换当前输入？原记录仍会保留。")){go("/history");return}
    if(i)drafts[i].media=null
@@ -77,10 +80,23 @@ async function recall(id,edit=false){
   if(location.href===marker)main.innerHTML=panel('<p>无法打开这条记录，请检查当前浏览器是否有记录，或稍后重试。</p><a href="/history">返回历史记录</a>')
  }
 }
+const externalNotice="这次校对将把稿件交给外部 API 服务商处理。仅使用 HTTPS 传输，不经过 lab05 的内容加密和存储。请确认已脱敏，调用可能计费。"
+function requireSecureProof(id){
+ if(!id||!window.isSecureContext||!globalThis.crypto?.subtle)throw Error("无法建立安全连接，稿件未发送。请使用支持加密的浏览器通过 HTTPS 打开本页。")
+}
 async function launch(i,snapshot){
  const selected=$("localOnly")?.checked?"":$("taskProfile")?.value
+ const privacy=i===2&&proofPrivate
+ if(privacy&&selected!==labId)throw Error("隐私模式仅可使用课题组本地模型。")
+ if(i===2&&!$("localOnly").checked){
+  requireSecureProof(selected)
+  if(selected!==labId&&!confirm("已选择「"+$("taskProfile").selectedOptions[0].textContent+"」。"+externalNotice+"继续发送吗？")){
+   status("已取消外部校对，稿件未发送。")
+   return
+  }
+ }
  if($("taskProfile"))$("taskProfile").disabled=true
- const task=savedOptions[i]?createTask(i,snapshot):null
+ const task=!privacy&&savedOptions[i]?createTask(i,snapshot):null
  if(task&&i===2)delete task.input.materials
  const previousLog=latestRun
  if(task)await persist(task)
@@ -90,6 +106,7 @@ async function launch(i,snapshot){
   const gate=lab&&screen(snapshot).ctx
   const quick=lab&&gate.ethics==="未核验"&&gate.submission==="未核验"&&gate.limit==null&&gate.similarity==null&&isShort(snapshot)
   result=quick?{text:snapshot.text,rows:[],checks:[],decisions:{},short:true,paused:false,media:null}:await [writer,layout,proof][i](snapshot,selected)
+  if(privacy)result.privacy=true
   if(i)await processAI(result,i,selected,snapshot.reviewImages!==false)
  }
  catch(e){
@@ -112,12 +129,24 @@ let engine
 let sequence=0,busy=false
 function local(op,fields={}){
  return new Promise((resolve,reject)=>{
-  engine??=new Worker("/engine.js",{type:"module"})
+  // The Python worker retains the last payload in its globals. Isolate private
+  // checks and release that worker even on a timeout or failed module load.
+  const oneShot=proofPrivate&&op==="proof"
+  const newEngine=()=>new Worker("/engine.js",{type:"module"})
+  const worker=oneShot?newEngine():(engine??=newEngine())
   const id=++sequence
-  const stop=()=>{clearTimeout(timer);engine.removeEventListener("message",listen)}
+  const stop=()=>{
+   clearTimeout(timer)
+   worker.removeEventListener("message",listen)
+   worker.removeEventListener("error",failed)
+   if(oneShot)worker.terminate()
+  }
   const timer=setTimeout(()=>{stop();reject(Error("本地引擎加载超时，请刷新后重试"))},90000)
+  function failed(){stop();reject(Error("本地引擎加载失败，请刷新后重试"))}
   function listen({data}){if(data.id!==id)return;stop();data.error?reject(Error(data.error)):resolve(data.result)}
-  engine.addEventListener("message",listen);engine.postMessage({id,op,...fields})
+  worker.addEventListener("message",listen)
+  worker.addEventListener("error",failed)
+  try{worker.postMessage({id,op,...fields})}catch(error){stop();reject(error)}
  })
 }
 async function api(path,data={}){
@@ -149,7 +178,7 @@ function bind(id,fn){
   const b=e.currentTarget
   busy=true;b.disabled=true;status("")
   try{await fn()}catch(err){status(err.message||"处理失败，请重试")}
-  finally{busy=false;b.disabled=false;const s=$("taskProfile");if(s?.value&&!$("localOnly")?.checked)s.disabled=false}
+  finally{busy=false;b.disabled=false;const s=$("taskProfile");if(s?.value&&!s.hasAttribute("data-private")&&!$("localOnly")?.checked)s.disabled=false}
  }
 }
 function save(filename,data,type="text/plain;charset=utf-8"){
@@ -428,6 +457,8 @@ function batches(r){
  return groups
 }
 async function analyze(r,i,id,include){
+ if(r.privacy&&(i!==2||id!==labId))throw Error("隐私校对不可切换到其他模型。")
+ if(i===2)requireSecureProof(id)
  if(i===2&&id===labId)return labReview(r,include,status,!!r.short)
  const c=await profiles.config(id)
  if(i===2){
@@ -467,14 +498,16 @@ function aiState(r,i){
 }
 function retryAI(i,r,task){
  return async()=>{
-  const selected=$("taskProfile")?.value
+  const selected=r.privacy?labId:$("taskProfile")?.value
   if(!selected)throw Error("请先在 API 管理中添加配置。")
   const include=$("retryImages")?.checked??false
   const n=include?figures(r.text,r.media).filter(f=>f.uri).length:0
-  const receiver=selected===labId?"经 Cloudflare 转发到 lab05 并保存，只有本人和指定管理员可查看。":"可能计费。"
-  if(!confirm("将把正文、表格文字和图注"+(n?"以及 "+n+" 张图片（每张另发一次全文）":"")+"发送给「"+$("taskProfile").selectedOptions[0].textContent+"」，"+receiver+"继续吗？"))return
+  if(i===2)requireSecureProof(selected)
+  const receiver=r.privacy?"浏览器强制加密，lab05 解密处理，本次不保存记录。":selected===labId?"浏览器强制加密，经 Cloudflare 转发到 lab05 处理并加密保存，仅本人和指定管理员可查看。":i===2?externalNotice:"可能计费。"
+  if(!confirm("将把正文、表格文字和图注"+(n?"以及 "+n+" 张图片（每张另发一次全文）":"")+"发送给「"+(r.privacy?labName:$("taskProfile").selectedOptions[0].textContent)+"」，"+receiver+"继续吗？"))return
   await processAI(r,i,selected,include)
-  setSnapshot(task,r);await persist(task);output(i)
+  if(!r.privacy){setSnapshot(task,r);await persist(task)}
+  output(i)
  }
 }
 function editorHTML(d){
@@ -483,7 +516,7 @@ function editorHTML(d){
   '<div class="doc-tools"><strong>稿件正文</strong><button id="addTable">插入表格</button><button id="addImage">插入图片</button><button id="replaceMissing" hidden>补入缺图</button><input id="replacement" type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden>'+
   '<input id="pictures" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>'+
   '<button id="toggleRead" aria-pressed="false">查看图文</button></div>'+
-  '<textarea aria-label="稿件正文" id="text" rows="11" maxlength="30000" placeholder="粘贴正文或 Excel 表格，也可以导入 Word 稿件。">'+esc(d.text)+'</textarea>'+
+  '<textarea aria-label="稿件正文" id="text" autocomplete="off" spellcheck="false" rows="11" maxlength="30000" placeholder="粘贴正文或 Excel 表格，也可以导入 Word 稿件。">'+esc(d.text)+'</textarea>'+
   '<div id="readDoc" class="source" hidden></div><small id="mediaInfo"></small>'
 }
 function attachEditor(d,i,notify){
@@ -606,30 +639,69 @@ function entry(i){
  editor+select("theme","排版样式",["发表定稿","松石绿","学术蓝"])+'<details><summary>发表定稿 · 署名与原文</summary>'+field("title","公众号标题")+field("author","公众号作者")+field("url","原文链接",2048)+'<label>编校署名<textarea id="credits" placeholder="每行填写 角色｜姓名">'+esc(d.credits)+'</textarea></label></details>',
  editor+'<details id="supplement" class="audit"><summary>补充核验材料（选填）</summary><p>系统自动查找文中的伦理机构、批号、知情同意与投稿声明。查重结果、编辑部上限请以原件为准，缺少材料会标为待核。</p>'+
  '<label>导入投稿信、批件或检测摘要<input type="file" id="support" accept=".docx,.txt,.md" multiple></label>'+
- '<label>或粘贴核验材料<textarea id="materials" maxlength="50000" placeholder="可粘贴投稿信中的声明、报告中的总文字复制比和编辑部规定。仅在本机提取，不发送给模型。">'+esc(d.materials)+'</textarea></label>'+
+ '<label>或粘贴核验材料<textarea id="materials" autocomplete="off" spellcheck="false" maxlength="50000" placeholder="可粘贴投稿信中的声明、报告中的总文字复制比和编辑部规定。仅在本机提取，不发送给模型。">'+esc(d.materials)+'</textarea></label>'+
  '<small>仅识别可读文字。人工核验结果优先，新导入主稿会重置这些信息。</small><div class="pair">'+select("ethics","伦理批件",["未核验","符合要求","不适用","缺失或不匹配"])+select("submission","投稿声明",["未核验","已核验","发现重复投稿或发表线索"])+'</div><div class="pair">'+field("similarity","复制比 %",5,"number")+field("limit","编辑部上限 %",5,"number")+'</div><small>仅比较检测报告值与明确上限，不执行数据库查重。</small></details>'][i]
- const keep='<label class="keep"><input type="checkbox" id="keep" '+(savedOptions[i]?"checked":"")+'>将本次'+["创作","排版","校对"][i]+'保存到本机历史记录</label>'
+ const keep='<label class="keep"><input type="checkbox" id="keep" '+(savedOptions[i]?"checked":"")+'>将本次'+["创作","排版","校对"][i]+'保存到本机'+(i===2?'加密':'')+'历史记录</label>'
  const imageOption=i===2?'<label id="imageOption" class="keep" hidden><input type="checkbox" id="reviewImages" '+(d.reviewImages===false?"":"checked")+'>同时发送图片，核对图中数据和流程图人数</label>':""
+ const privacyControl=i===2?'<section id="proofSecurity" aria-label="校对数据保护"><div id="proofEncryption" role="status"><svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg><strong>强制加密</strong><span>Qwen 校对前在浏览器加密，验证失败不发送。</span></div><label id="proofMode" class="keep"><input id="labPrivacy" autocomplete="off" role="switch" aria-describedby="sendInfo" type="checkbox">隐私模式 · 不保存本次记录</label></section>':""
  const ai=profiles.picker(i)+imageOption+(i?'<small id="sendInfo" class="send-info"></small><label class="keep"><input type="checkbox" id="localOnly">仅在本机处理，本次不用 AI</label>':"")
  const side=i?panel('<h3>工作说明</h3><p>'+desc[i]+'</p><small>'+(i===2?"请使用支持识图的模型。先遮盖姓名、病历号等信息。未导入的图形可截图后补入。":"排版时图片仅保留在本机，AI 可检查图注和表格文字。")+'可粘贴 Excel 表格或插入图片。宽表可左右滑动，点击图片放大。</small>'+(i===2?'<p class="hint">不用逐项填表。提供投稿信或检测报告后，可进一步核对前置条件。实际查重与批件真伪须另行核验。</p>':"")):historyPanel
- main.innerHTML='<div class="num">智能体　0'+(i+1)+'</div><h1>'+names[i]+'</h1><div class="split'+(i===0?' writing':'')+'">'+panel(fields+ai+keep+actions(button("run",["检索文献并创作","生成排版预览","开始校对"][i],"primary"),results[i]?button("again","查看上次结果"):"")+'<div id="status" role="status"></div>')+side+'</div>'
- $("keep").onchange=e=>savedOptions[i]=e.target.checked
+ main.innerHTML='<div class="num">智能体　0'+(i+1)+'</div><h1>'+names[i]+'</h1>'+privacyControl+'<div class="split'+(i===0?' writing':'')+'">'+panel(fields+ai+keep+actions(button("run",["检索文献并创作","生成排版预览","开始校对"][i],"primary"),results[i]?button("again","查看上次结果"):"")+'<div id="status" role="status"></div>')+side+'</div>'
+ $("keep").onchange=e=>savedOptions[i]=!(i===2&&proofPrivate)&&e.target.checked
  if(i===0)mountHistory(latestRun)
  for(const k in d)if($(k))$(k).oninput=e=>d[k]=e.target.value
  if(i){
   const selected=$("taskProfile")
+  if(i===2){
+   const toggle=$("labPrivacy")
+   toggle.onchange=()=>{
+    const next=toggle.checked
+    toggle.checked=proofPrivate
+    if(busy||next===proofPrivate)return
+    if(next){
+     if(selected.value!==labId||$("localOnly").checked)return
+     if(results[2]&&!confirm("开启后将保留当前稿件，关闭本页上次报告。原有历史记录不变，请先导出尚未保存的结果。"))return
+    }else{
+     if(!confirm("退出校对隐私模式将清空本页稿件、图片、补充材料和报告，无法恢复。再次使用课题组模型会自动保存。确认退出？"))return
+     drafts[2]={text:"",media:null,materials:"",ethics:"未核验",submission:"未核验",similarity:"",limit:""}
+    }
+    proofPrivate=next
+    savedOptions[2]=false;currentTasks[2]=null;results[2]=null
+    if(!next){entry(2);return}
+    if($("again"))$("again").remove()
+    status("")
+    message()
+   }
+  }
   function message(){
+   const privacy=i===2&&proofPrivate
+   if(i===2){
+    if(privacy){
+     selected.value=labId
+     $("localOnly").checked=$("keep").checked=false
+    }
+    $("localOnly").disabled=$("keep").disabled=privacy
+    selected.toggleAttribute("data-private",privacy)
+    const lab=selected.value===labId&&!$("localOnly").checked
+    $("proofMode").hidden=!lab
+    $("labPrivacy").checked=privacy
+    const info=$("proofEncryption")
+    info.dataset.route=lab?"lab":$("localOnly").checked?"local":"external"
+    info.querySelector("strong").textContent=lab?"强制加密":$("localOnly").checked?"仅本机处理":"外部 API"
+    info.querySelector("span").textContent=lab?"Qwen 校对前在浏览器加密，验证失败不发送。":$("localOnly").checked?"稿件不上传，未调用模型。":"将由外部服务商处理，使用 HTTPS 传输，不经过 lab05。"
+    $("keep").parentElement.hidden=privacy
+   }
    const off=$("localOnly").checked
-   selected.disabled=off||(i!==2&&!selected.value)
+   selected.disabled=privacy||off||(i!==2&&!selected.value)
    const n=i===2?figures(d.text,d.media).filter(f=>f.uri).length:0
    if(i===2)$("imageOption").hidden=!n||off||!selected.value
    const send=n&&$("reviewImages").checked
    if(!off&&i===2&&selected.value===labId){
-    $("sendInfo").textContent="所有注册用户均可使用，无需个人 API Key。点击开始后先核对前置材料，再将正文、表格、图注"+(send?"及 "+n+" 张图片":"")+"经 Cloudflare 发至 lab05。"+(n&&!send?"本次不发送图片。":"")+"稿件和报告自动保存，仅本人和指定管理员可查看。补充材料不上传。请先脱敏。"
+    $("sendInfo").textContent="正文、表格、图注"+(send?"及 "+n+" 张图片":"")+"均在浏览器加密，经 Cloudflare 转发到 lab05 解密处理。加密失败时停止发送。"+(n&&!send?"本次不发送图片。":"")+(privacy?"本次校对和复审不写入 lab05 或本机历史。退出隐私模式会清空本页稿件和报告。":"稿件和报告自动加密保存到 lab05，仅本人和指定管理员可查看。")+"补充材料不上传。请先脱敏。"
     return
    }
    $("sendInfo").textContent=off?"仅在本机处理，不发送稿件。":selected.value?i===2?
-    "点击开始会将正文、表格和图注发送给所选 API。"+(send?"正文 1 次，另有 "+n+" 张图片逐张随全文发送，合计最多 "+(n+1)+" 次请求。":n?"本次不发送图片。":"全文 1 次请求。")+"请先自行脱敏，可能计费。"
+    "已选择外部 API。正文、表格和图注将通过 HTTPS 交给外部服务商，不经过 lab05。"+(send?"正文 1 次，另有 "+n+" 张图片逐张随全文发送，合计最多 "+(n+1)+" 次请求。":n?"本次不发送图片。":"全文 1 次请求。")+"请先自行脱敏，可能计费。"
     :"点击开始后自动将正文、表格文字和图注交给所选 API 审阅。请先脱敏，长稿会分段请求，最多 12 次，可能计费。" :i===2?"本次仅在本机处理。选择课题组本地大模型后，登录即可校对。":"未配置 API，本次仅在本机处理。添加配置即可自动审阅。"
   }
   selected.onchange=$("localOnly").onchange=message
@@ -671,7 +743,7 @@ function readingView(article){
  }).join("")+"</article>"
 }
 function output(i,original=false){
- const saved=results[i],r=original?saved.first:saved,task=currentTasks[i]
+ const saved=results[i],r=original?saved.first:saved,task=r?.privacy?null:currentTasks[i]
  main.classList.toggle("wide",i===0||i===2||i===1&&!!r?.advice)
  if(!r){main.innerHTML=panel('<p>当前会话没有这份结果，可在历史记录中查看已保存的稿件。</p><a href="/'+routes[i]+'">返回'+names[i]+'</a>');return}
  const rows=i===2?unified(r):[]
@@ -692,19 +764,26 @@ function output(i,original=false){
  body='<p class="note'+(r.aiRun?.error?' pending':'')+'">'+esc(aiState(r,i))+'</p>'+body
  tools=actions(button("copy","复制微信正文","primary"),button("html","下载 HTML"),wordButton,button("width","切换手机预览"),button("to2","转入校对"),button("advice",r.aiRun?.error?"重试 AI 排版":r.advice?"重新审阅排版":"AI 排版建议"))
  }else{
- tools=actions(button("txt","下载报告","primary"),wordButton,r.paused?"":button("review",r.aiRun?.error?"重试校对":r.ai?"重新校对":"完整校对"),button("to1","转入排版"))
+ tools=actions(button("txt","下载报告","primary"),wordButton,r.paused?"":button("review",r.aiRun?.error?"重试校对":r.ai?"重新校对":"完整校对"),r.privacy?"":button("to1","转入排版"))
  body='<div class="proof-state'+(r.paused||r.aiRun?.error||r.audit?.figures.some(f=>!f.reading||f.partial)?' pending':'')+'">'+esc(aiState(r,i))+'</div>'+checks(r.checks,r.paused)+auditView(r)+proofView(r,rows,remaining(r))
  }
  const retryImages=i===2&&figures(r.text,r.media).some(f=>f.uri)?'<label class="keep"><input type="checkbox" id="retryImages" '+(r.reviewImages===false?"":"checked")+'>重新校对时同时发送图片</label>':""
- const retry=i&&!r.paused?'<details id="retryConfig"><summary>切换复审模型</summary>'+profiles.picker(i)+retryImages+'</details>':""
- main.innerHTML='<div class="result-back"><a href="/'+routes[i]+'">← 返回'+names[i]+'</a>'+retry+'</div><div class="result-tools"><h1>'+titles[i]+'</h1>'+tools+'</div>'+'<div class="save-notice"><small id="saveState">'+esc(storageText(task))+'</small>'+(i===2&&r.aiRun?.model==="Qwen3.5-9B"?'<small>'+(r.labSaved?'已保存到 lab05':'未确认服务器保存，请导出报告')+'</small><a href="https://team-sci.weitu888.top/#history" target="_blank" rel="noopener noreferrer">服务器历史 ↗</a>':'')+'<a href="/history">本机历史记录</a>'+(task?'<a href="/history/'+esc(task.id)+'/edit">继续编辑</a>':'')+'</div><div id="status" role="status"></div>'+body
+ const retry=r.privacy?'<small>强制加密 · 隐私模式 · Qwen3.5-9B</small>'+retryImages:i&&!r.paused?'<details id="retryConfig"><summary>'+(i===2?'复审模型 · Qwen 强制加密':'切换复审模型')+'</summary>'+profiles.picker(i)+retryImages+'</details>':""
+ const notice=r.privacy?'<small id="saveState">隐私模式 · 本次校对、复审和处理意见不写入 lab05 或本机历史，退出前请导出。</small>':'<small id="saveState">'+esc(storageText(task))+'</small>'+(i===2&&r.aiRun?.model==="Qwen3.5-9B"?'<small>'+(r.labSaved?'已保存到 lab05（加密）':'未确认服务器保存，请导出报告')+'</small><a href="https://team-sci.weitu888.top/#history" target="_blank" rel="noopener noreferrer">服务器历史 ↗</a>':'')+'<a href="/history">本机历史记录</a>'+(task?'<a href="/history/'+esc(task.id)+'/edit">继续编辑</a>':'')
+ main.innerHTML='<div class="result-back"><a href="/'+routes[i]+'">← 返回'+names[i]+'</a>'+retry+'</div><div class="result-tools"><h1>'+titles[i]+'</h1>'+tools+'</div>'+'<div class="save-notice">'+notice+'</div><div id="status" role="status"></div>'+body
  if(i===0){
   mountHistory(saved.run)
   linkReview(main,r)
   bind("firstDraft",()=>{if(!original)output(0,true)})
   bind("latestDraft",()=>{if(original)output(0)})
  }
- if(i===2)linkProof(main)
+ if(i===2){
+  linkProof(main)
+  const picker=$("retryConfig")?.querySelector("select")
+  if(picker)picker.onchange=()=>{
+   $("retryConfig").querySelector("summary").textContent=picker.value===labId?"复审模型 · Qwen 强制加密":"复审模型 · 外部 API"
+  }
+ }
  main.querySelectorAll("[data-n]").forEach(x=>x.onchange=async()=>{
   r.decisions[x.dataset.n]=x.value
   if(task){
@@ -724,6 +803,7 @@ function output(i,original=false){
  bind("review",retryAI(2,r,task))
  bind("advice",retryAI(1,r,task))
  for(const j of [1,2])bind("to"+j,()=>{
+ if(r.privacy)return
  if(r.text.length>30000)throw Error("请下载并分段导入")
  if(!drafts[j].text||confirm("替换目标编辑器中的当前稿件？")){
   drafts[j].text=r.text;drafts[j].media=r.media||null
@@ -771,7 +851,7 @@ function render(){
  else if(i>=0&&kind==="result"&&id&&currentTasks[i]?.id!==id)recall(id)
  else if(i>=0)kind==="result"?output(i):entry(i)
  else if(r==="admin")admin()
- else main.innerHTML=home()+actions(...results.map((x,i)=>x?'<a href="'+resultUrl(i)+'">查看'+titles[i]+' →</a>':""))
+ else main.innerHTML=home()+actions(...results.map((x,i)=>x&&!x.privacy?'<a href="'+resultUrl(i)+'">查看'+titles[i]+' →</a>':""))
  window.scrollTo(0,0)
 }
 render()
