@@ -15,13 +15,12 @@ const modelSpecs=`<dl class="chat-specs" aria-label="模型与对话参数">
 </dl>`
 
 export function showChat(main,title){
- main.innerHTML='<div class="chat-heading"><h1><button id="chatInfo" type="button" aria-haspopup="dialog" aria-controls="chatDetails" title="查看模型参数和隐私说明">'+
-  '<span>模型说明</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></h1>'+
-  '<div class="chat-tools"><span class="chat-security" title="对话和校对内容经浏览器加密后发送。"><svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>强制加密</span>'+
+ main.innerHTML='<div class="chat-heading"><h1>自由对话</h1><div class="chat-tools"><button id="chatInfo" class="chat-security" type="button" aria-haspopup="dialog" aria-controls="chatDetails" title="查看模型参数和隐私说明">'+
+  '<svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>强制加密</button>'+
   '<a class="open-chat" href="'+team+'/portal/chat" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">新窗口打开 ↗</a>'+
   '<a href="/proofread">去校对稿件 →</a></div></div>'+
   '<dialog id="chatDetails" aria-labelledby="chatDetailsTitle"><div><h2 id="chatDetailsTitle">'+title+'</h2><button type="button" aria-label="关闭模型说明">关闭</button></div>'+
-  '<p>自由对话可切换 Qwen3.5-9B 或 Qwen4-35B-A3B，切换后保留当前对话上下文。稿件校对可单独选择模型。</p>'+modelSpecs+'<p>内容在浏览器加密，经 Cloudflare 转发至服务器处理。</p>'+
+  '<p>自由对话默认使用 Qwen3.5-9B。打开发送按钮旁的「深度思考」即可切换到 Qwen4-35B-A3B，保留当前对话上下文。稿件校对可单独选择模型。</p>'+modelSpecs+'<p>回车发送，Shift + 回车换行。内容在浏览器加密，经 Cloudflare 转发至服务器处理。</p>'+
   '<button type="button" class="chat-reset">清空会话</button></dialog>'
  const details=main.querySelector("#chatDetails")
  main.querySelector("#chatInfo").onclick=()=>details.showModal()

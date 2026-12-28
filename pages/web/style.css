@@ -290,9 +290,10 @@ body:has(> #main.chat-page)>header #configure{padding:4px 10px}
 body:has(> #main.chat-page)>footer{display:none}
 #main.chat-page{padding:3px 0;min-height:0}
 .chat-heading,.chat-tools,.lab-login>div{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.chat-heading h1{font-size:18px;line-height:1.3;margin:0}
-#chatInfo{display:flex;align-items:center;gap:4px;padding:4px 6px 4px 0;border:0;background:none;font:inherit;letter-spacing:-.3px;min-height:34px}
-#chatInfo:hover{color:#08756b}
+.chat-heading{justify-content:flex-end}
+.chat-heading h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;margin:0}
+#chatInfo{display:flex;align-items:center;gap:4px;padding:3px 0;border:0;background:none;font:inherit;font-weight:600;min-height:30px}
+#chatInfo:hover{text-decoration:underline;text-underline-offset:4px}
 #chatInfo svg{color:#36746c}
 .chat-tools{gap:16px;font-size:13px;line-height:1.45}
 .chat-tools a{color:#08685f;font-weight:600}
@@ -317,7 +318,6 @@ body:has(> #main.chat-page)>footer{display:none}
  body:has(> #main.chat-page)>header #configure{padding:3px 7px}
  #main.chat-page{padding:0}
  .chat-heading{gap:4px}
- .chat-heading h1{font-size:16px}
  .chat-tools{gap:12px;font-size:12px}
  .chat-tools a[href="/proofread"]{display:none}
  #chatDetails{padding:14px}
