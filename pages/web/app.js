@@ -78,7 +78,7 @@ async function recall(id,edit=false){
   if(location.href===marker)main.innerHTML=panel('<p>无法打开这条记录，请检查当前浏览器是否有记录，或稍后重试。</p><a href="/history">返回历史记录</a>')
  }
 }
-const externalNotice="这次校对将通过 HTTPS 把稿件交给外部 API 服务商处理。课题组服务器不参与加密和存储。请确认已脱敏，调用可能计费。"
+const externalNotice="这次校对将通过 HTTPS 把稿件交给外部 API 服务商处理。课题组服务器不参与加密和存储。调用可能计费。"
 function requireSecureProof(id){
  if(!id||!window.isSecureContext||!globalThis.crypto?.subtle)throw Error("无法建立安全连接，稿件未发送。请使用支持加密的浏览器通过 HTTPS 打开本页。")
 }
@@ -497,7 +497,7 @@ function retryAI(i,r,task){
   const include=$("retryImages")?.checked??false
   const n=include?figures(r.text,r.media).filter(f=>f.uri).length:0
   if(i===2)requireSecureProof(selected)
-  const receiver=selected===labId?"经浏览器加密，由 Cloudflare 转发至课题组本地服务器校对并加密保存，仅本人和指定管理员可查看。":i===2?externalNotice:"可能计费。"
+  const receiver=selected===labId?"经浏览器加密，由 Cloudflare 转发至课题组本地服务器校对并加密保存。":i===2?externalNotice:"可能计费。"
   if(!confirm("将把正文、表格文字和图注"+(n?"以及 "+n+" 张图片（每张另发一次全文）":"")+"发送给「"+($("taskProfile").selectedOptions[0].textContent)+"」，"+receiver+"继续吗？"))return
   await processAI(r,i,selected,include)
   if(i!==2){setSnapshot(task,r);await persist(task)}
@@ -660,12 +660,12 @@ function entry(i){
    if(i===2)$("imageOption").hidden=!n||off||!selected.value
    const send=n&&$("reviewImages").checked
    if(!off&&i===2&&selected.value===labId){
-    $("sendInfo").textContent="上下文窗口 32,768 tokens。校对报告会显示本次生成速度。"+(n?(send?"将一并校对 "+n+" 张图片。":"本次不发送图片。"):"")+"密文经 Cloudflare 转发。稿件和报告自动加密保存到服务器，仅本人和指定管理员可查看。补充核验材料只在本机处理，请先脱敏。"
+    $("sendInfo").textContent="上下文窗口 32,768 tokens。校对报告会显示本次生成速度。"+(n?(send?"将一并校对 "+n+" 张图片。":"本次不发送图片。"):"")+"密文经 Cloudflare 转发。稿件和报告自动加密保存到服务器。补充核验材料只在本机处理。"
     return
    }
    $("sendInfo").textContent=off?"仅在本机处理，不发送稿件。":selected.value?i===2?
-    "已选择外部 API。正文、表格和图注将通过 HTTPS 交给外部服务商，不经过课题组服务器。"+(send?"正文 1 次，另有 "+n+" 张图片逐张随全文发送，合计最多 "+(n+1)+" 次请求。":n?"本次不发送图片。":"全文 1 次请求。")+"请先自行脱敏，可能计费。"
-    :"点击开始后自动将正文、表格文字和图注交给所选 API 审阅。请先脱敏，长稿会分段请求，最多 12 次，可能计费。" :i===2?"本次仅在本机处理。选择课题组本地大模型后，登录即可校对。":"未配置 API，本次仅在本机处理。添加配置即可自动审阅。"
+    "已选择外部 API。正文、表格和图注将通过 HTTPS 交给外部服务商，不经过课题组服务器。"+(send?"正文 1 次，另有 "+n+" 张图片逐张随全文发送，合计最多 "+(n+1)+" 次请求。":n?"本次不发送图片。":"全文 1 次请求。")+"可能计费。"
+    :"点击开始后自动将正文、表格文字和图注交给所选 API 审阅。长稿会分段请求，最多 12 次，可能计费。" :i===2?"本次仅在本机处理。选择课题组本地大模型后，登录即可校对。":"未配置 API，本次仅在本机处理。添加配置即可自动审阅。"
   }
   selected.onchange=$("localOnly").onchange=message
   if(i===2)$("reviewImages").onchange=message

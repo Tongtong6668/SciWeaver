@@ -21,7 +21,7 @@ export function showChat(main,title){
   '<a class="open-chat" href="'+team+'/portal/chat" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">新窗口打开 ↗</a>'+
   '<a href="/proofread">去校对稿件 →</a></div></div>'+
   '<dialog id="chatDetails" aria-labelledby="chatDetailsTitle"><div><h2 id="chatDetailsTitle">'+title+'</h2><button type="button" aria-label="关闭模型说明">关闭</button></div>'+
-  modelSpecs+'<p>提交前请先脱敏。内容在浏览器加密，经 Cloudflare 转发至服务器处理。常规对话和校对记录加密保存，仅本人和指定管理员可查看。隐私模式不记录对话。</p>'+
+  modelSpecs+'<p>内容在浏览器加密，经 Cloudflare 转发至服务器处理。</p>'+
   '<button type="button" class="chat-reset">清空会话</button></dialog>'
  const details=main.querySelector("#chatDetails")
  main.querySelector("#chatInfo").onclick=()=>details.showModal()
@@ -84,7 +84,7 @@ export async function labReview(r,include,status,short=false){
     ticker=setInterval(update,1000)
     const reset=()=>{
      clearTimeout(timeout)
-     timeout=setTimeout(()=>reject(Error(privacy?"服务器长时间没有响应。隐私模式不保存历史，请稍后重试。":"服务器长时间没有响应，请在课题组历史记录中核对任务。")),1100000)
+     timeout=setTimeout(()=>reject(Error(privacy?"服务器长时间没有响应，请稍后重试。":"服务器长时间没有响应，请在课题组历史记录中核对任务。")),1100000)
     }
     reset()
     port.onmessage=({data})=>{
