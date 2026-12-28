@@ -79,7 +79,10 @@ async function patch(x,changes){
  await update(book.items.map(row=>row.id===x.id?{...row,...changes}:row))
 }
 export const labId="lab05:qwen3.5-9b"
-export const labName="课题组本地大模型Qwen3.5-9B"
+export const lab4="local:qwen4-35b-a3b"
+export const isLab=id=>id===labId||id===lab4
+export const labName="课题组本地大模型"
+export const labModel=id=>id===lab4?"Qwen4-35B-A3B":"Qwen3.5-9B"
 export function manager({esc,bind,go,model,status}){
  function remember(){
   if(location.pathname==="/api-settings")return
@@ -92,7 +95,7 @@ export function manager({esc,bind,go,model,status}){
   const lab=i===2
   const current=lab?null:byId(choices[i])||byId(book.preferred)||all()[0]
   const options=all().map(x=>'<option value="'+esc(x.id)+'" '+(x===current?'selected':'')+'>'+esc(label(x))+(lab?'（外部 API）':x.id===book.preferred?'（默认）':x.temp?'（临时）':'')+'</option>').join("")
-  const local=lab?'<option value="'+labId+'" selected>'+labName+'（默认）</option>':''
+  const local=lab?'<option value="'+labId+'" selected>'+labName+' · '+labModel(labId)+'（默认）</option><option value="'+lab4+'">'+labName+' · '+labModel(lab4)+'</option>':''
   return '<div class="api-picker"><label for="taskProfile">'+(lab?'本次校对使用的模型':'本次 AI 任务使用的 API')+'</label><a href="/api-settings">'+(all().length?'管理配置':'＋ 添加 API')+'</a><select id="taskProfile" autocomplete="off" data-task="'+i+'" '+(current||lab?'':'disabled')+'>'+local+(options||(!lab?'<option value="">尚未添加配置</option>':''))+'</select></div>'
  }
  document.addEventListener("change",e=>{

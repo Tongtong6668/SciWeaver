@@ -16,12 +16,12 @@ const modelSpecs=`<dl class="chat-specs" aria-label="模型与对话参数">
 
 export function showChat(main,title){
  main.innerHTML='<div class="chat-heading"><h1><button id="chatInfo" type="button" aria-haspopup="dialog" aria-controls="chatDetails" title="查看模型参数和隐私说明">'+
-  '<span>Qwen3.5-9B</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></h1>'+
-  '<div class="chat-tools"><span class="chat-security" title="传输始终加密，隐私模式只控制是否保存记录。"><svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>强制加密</span>'+
+  '<span>模型说明</span><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></h1>'+
+  '<div class="chat-tools"><span class="chat-security" title="对话和校对内容经浏览器加密后发送。"><svg class="proof-lock" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3M12 14v3"/></svg>强制加密</span>'+
   '<a class="open-chat" href="'+team+'/portal/chat" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">新窗口打开 ↗</a>'+
   '<a href="/proofread">去校对稿件 →</a></div></div>'+
   '<dialog id="chatDetails" aria-labelledby="chatDetailsTitle"><div><h2 id="chatDetailsTitle">'+title+'</h2><button type="button" aria-label="关闭模型说明">关闭</button></div>'+
-  modelSpecs+'<p>内容在浏览器加密，经 Cloudflare 转发至服务器处理。</p>'+
+  '<p>自由对话可切换 Qwen3.5-9B 或 Qwen4-35B-A3B，切换后保留当前对话上下文。稿件校对可单独选择模型。</p>'+modelSpecs+'<p>内容在浏览器加密，经 Cloudflare 转发至服务器处理。</p>'+
   '<button type="button" class="chat-reset">清空会话</button></dialog>'
  const details=main.querySelector("#chatDetails")
  main.querySelector("#chatInfo").onclick=()=>details.showModal()
@@ -44,7 +44,8 @@ export function showChat(main,title){
 }
 export function hideChat(){if(chat)chat.hidden=true}
 
-export async function labReview(r,include,status,short=false){
+export async function labReview(r,include,status,short=false,engine="q35"){
+ const name=engine==="q4"?"Qwen4-35B-A3B":"Qwen3.5-9B"
  if(r.paused)throw Error("前置核对尚未通过。")
  if(!window.isSecureContext||!globalThis.crypto?.subtle)throw Error("当前浏览器不支持安全加密，稿件未发送。")
  const used=new Set(Array.from(r.text.matchAll(/【插图(\d+)】/g),x=>Number(x[1])))
@@ -52,7 +53,7 @@ export async function labReview(r,include,status,short=false){
  // documents across origins. Only referenced, selected pictures may leave.
  const media=r.media?{tables:r.media.tables||[],pictures:(r.media.pictures||[]).map((uri,i)=>include&&used.has(i+1)?uri:"")}:null
  const privacy=r.privacy===true
- const packet={text:r.text,media,reviewImages:!!include,short,privacy,rows:r.rows,
+ const packet={engine,text:r.text,media,reviewImages:!!include,short,privacy,rows:r.rows,
   checks:(r.checks||[]).map(({name,state})=>({name,state}))}
  const dialog=document.createElement("dialog")
  dialog.className="lab-login"
@@ -70,6 +71,10 @@ export async function labReview(r,include,status,short=false){
    const ready=event=>{
     if(event.origin!==team||event.source!==frame.contentWindow||event.data?.type!=="sw-proof-ready"||event.ports.length!==1||port)return
     port=event.ports[0]
+    if(engine==="q4"&&event.data.dual!==true){
+     reject(Error("当前服务器尚不支持 Qwen4，稿件未发送。请刷新或切换到 Qwen3.5-9B。"))
+     return
+    }
     if(event.data.sealed!==true||(privacy&&event.data.privacy!==true)){
      reject(Error("工作台尚未启用所需的内容加密或隐私保护，稿件未发送。请刷新工作台和本页后重试。"))
      return
@@ -79,7 +84,7 @@ export async function labReview(r,include,status,short=false){
     clearTimeout(timeout)
     const start=Date.now()
     let step=privacy?"正在加密提交 · 隐私模式":"正在加密提交给服务器"
-    const update=()=>status("Qwen3.5-9B · "+step+" · 已用 "+Math.floor((Date.now()-start)/1000)+" 秒")
+    const update=()=>status(name+" · "+step+" · 已用 "+Math.floor((Date.now()-start)/1000)+" 秒")
     update()
     ticker=setInterval(update,1000)
     const reset=()=>{
@@ -103,7 +108,8 @@ export async function labReview(r,include,status,short=false){
    frame.src=team+"/portal/proof"
    document.body.append(dialog)
   })
-  r.aiRun={...result.aiRun,model:"Qwen3.5-9B"}
+  if(engine==="q4"&&result.aiRun.model!==name)throw Error("本次校对模型未确认，请刷新后重试。")
+  r.aiRun={...result.aiRun,model:name}
   r.reviewImages=include
   r.labSaved=result.saved
   r.reviewTime=result.reviewTime

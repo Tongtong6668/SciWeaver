@@ -1,6 +1,6 @@
 import {createTask,storeTask,getTask,library} from "/records.js"
 import {editorial,reviewFormat,normalizeAdvice,withAdvice,adviceView,reviewView,linkReview,proofView,linkProof} from "/review.js"
-import {manager,labId,labName} from "/profiles.js"
+import {manager,labId,labName,lab4,isLab} from "/profiles.js"
 import {showChat,hideChat,labReview} from "/lab.js"
 import {isGreeting,isShort} from "/short.js"
 import {structure,sourceHtml,counts,publish,word,readFile,insertImages} from "/manuscript.js"
@@ -86,7 +86,7 @@ async function launch(i,snapshot){
  const selected=$("localOnly")?.checked?"":$("taskProfile")?.value
  if(i===2&&!$("localOnly").checked){
   requireSecureProof(selected)
-  if(selected!==labId&&!confirm("已选择「"+$("taskProfile").selectedOptions[0].textContent+"」。"+externalNotice+"继续发送吗？")){
+  if(!isLab(selected)&&!confirm("已选择「"+$("taskProfile").selectedOptions[0].textContent+"」。"+externalNotice+"继续发送吗？")){
    status("已取消外部校对，稿件未发送。")
    return
   }
@@ -99,7 +99,7 @@ async function launch(i,snapshot){
  if(task)await persist(task)
  let result
  try{
-  const lab=i===2&&selected===labId
+  const lab=i===2&&isLab(selected)
   const gate=lab&&screen(snapshot).ctx
   const quick=lab&&gate.ethics==="未核验"&&gate.submission==="未核验"&&gate.limit==null&&gate.similarity==null&&isShort(snapshot)
   result=quick?{text:snapshot.text,rows:[],checks:[],decisions:{},short:true,paused:false,media:null}:await [writer,layout,proof][i](snapshot,selected)
@@ -453,7 +453,7 @@ function batches(r){
 }
 async function analyze(r,i,id,include){
  if(i===2)requireSecureProof(id)
- if(i===2&&id===labId)return labReview(r,include,status,!!r.short)
+ if(i===2&&isLab(id))return labReview(r,include,status,!!r.short,id===lab4?"q4":"q35")
  const c=await profiles.config(id)
  if(i===2){
   await reviewAll(r,c,{model,api,parse,status},include)
@@ -483,7 +483,7 @@ async function processAI(r,i,selected,include){
 function aiState(r,i){
  if(i===2){
   const state=proofState(r)
-  return (r.aiRun?.model==="Qwen3.5-9B"?"Qwen3.5-9B · ":"")+state+(r.reviewTime?" · "+r.reviewTime:"")
+  return (["Qwen3.5-9B","Qwen4-35B-A3B"].includes(r.aiRun?.model)?r.aiRun.model+" · ":"")+state+(r.reviewTime?" · "+r.reviewTime:"")
  }
  const a=r.aiRun,basic="已生成排版预览"
  if(a?.error)return "AI 未完成 · "+a.error+" "+basic+(r.advice?"，保留上次建议。":"，仅供本地查看。")
@@ -497,7 +497,7 @@ function retryAI(i,r,task){
   const include=$("retryImages")?.checked??false
   const n=include?figures(r.text,r.media).filter(f=>f.uri).length:0
   if(i===2)requireSecureProof(selected)
-  const receiver=selected===labId?"经浏览器加密，由 Cloudflare 转发至课题组本地服务器校对并加密保存。":i===2?externalNotice:"可能计费。"
+  const receiver=isLab(selected)?"经浏览器加密，由 Cloudflare 转发至课题组本地服务器校对并加密保存。":i===2?externalNotice:"可能计费。"
   if(!confirm("将把正文、表格文字和图注"+(n?"以及 "+n+" 张图片（每张另发一次全文）":"")+"发送给「"+($("taskProfile").selectedOptions[0].textContent)+"」，"+receiver+"继续吗？"))return
   await processAI(r,i,selected,include)
   if(i!==2){setSnapshot(task,r);await persist(task)}
@@ -621,7 +621,7 @@ const historyPanel='<aside id="history" class="panel" aria-label="创作记录">
 const panel=x=>'<section class="panel">'+x+'</section>'
 function home(){
  const paths=["M6 30l3-10L26 3l7 7-17 17zM20 9l7 7M5 34h27","M4 4h28v28H4zM4 13h28M15 13v19","M8 3h20v30H8zM13 10h10M13 17h6M14 24l3 3 7-7"]
- const conversation='<section id="lab05-card" aria-labelledby="labName"><div class="chat-symbol"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M7 5h18a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-9l-8 5v-5H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4Z"/><path d="M10 12h12m-12 5h7"/></svg></div><div class="chat-copy"><h2 id="labName">'+labName+'</h2><p>注册登录后即可提问、改写、翻译和分析图表，支持粘贴截图或上传文件。</p></div><div class="chat-links"><a class="primary" href="/chat">自由对话　→</a><a href="https://team-sci.weitu888.top/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">登录 / 注册 ↗</a></div></section>'
+ const conversation='<section id="lab05-card" aria-labelledby="labName"><div class="chat-symbol"><svg width="32" height="32" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M7 5h18a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-9l-8 5v-5H7a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4Z"/><path d="M10 12h12m-12 5h7"/></svg></div><div class="chat-copy"><h2 id="labName">'+labName+'</h2><p>可切换 Qwen3.5-9B 和 Qwen4-35B-A3B，支持粘贴截图或上传文件。</p></div><div class="chat-links"><a class="primary" href="/chat">自由对话　→</a><a href="https://team-sci.weitu888.top/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">登录 / 注册 ↗</a></div></section>'
  return '<section class="hero"><div class="num">SCIWEAVER　 /　科学编辑工作台</div><h1>从一篇初稿，到一篇好稿。</h1><p>检索文献、编排图文、逐行校稿。选择你要开始的工作。</p><svg viewBox="0 0 360 210" aria-hidden="true">'+Array.from({length:18},(_,i)=>'<path d="M0 '+(30+i*9)+' C160 '+(270-i*11)+' 180 '+(-150+i*16)+' 370 '+(140+i*4)+'" stroke="#9fdfc5" stroke-opacity=".5" fill="none"/>').join("")+'</svg></section>'+conversation+'<div class="cards">'+routes.map((r,i)=>'<a class="card" href="/'+r+'"><div class="num">智能体　0'+(i+1)+'</div><svg width="40" height="40" viewBox="0 0 36 36" stroke="#08756b" stroke-width="2" fill="none" stroke-linejoin="round"><path d="'+paths[i]+'"/></svg><h2>'+names[i]+'</h2><p>'+desc[i]+'</p><strong>进入工作区　→</strong></a>').join("")+'</div>'
 }
 function entry(i){
@@ -649,7 +649,7 @@ function entry(i){
   function message(){
    const off=$("localOnly").checked
    if(i===2){
-    const lab=selected.value===labId&&!off
+    const lab=isLab(selected.value)&&!off
     const info=$("proofEncryption")
     info.dataset.route=lab?"lab":off?"local":"external"
     info.querySelector("strong").textContent=lab?"强制加密":off?"仅本机处理":"外部 API"
@@ -659,7 +659,7 @@ function entry(i){
    const n=i===2?figures(d.text,d.media).filter(f=>f.uri).length:0
    if(i===2)$("imageOption").hidden=!n||off||!selected.value
    const send=n&&$("reviewImages").checked
-   if(!off&&i===2&&selected.value===labId){
+   if(!off&&i===2&&isLab(selected.value)){
     $("sendInfo").textContent="上下文窗口 32,768 tokens。校对报告会显示本次生成速度。"+(n?(send?"将一并校对 "+n+" 张图片。":"本次不发送图片。"):"")+"密文经 Cloudflare 转发。稿件和报告自动加密保存到服务器。补充核验材料只在本机处理。"
     return
    }
@@ -675,7 +675,7 @@ function entry(i){
  bind("run",async()=>{
   if(!i&&!d.topic.trim())throw Error("请输入选题")
   if(i&&!d.text.trim())throw Error("请先填写稿件正文")
-  if(i===2&&$("taskProfile").value===labId&&!$("localOnly").checked&&isGreeting(d))throw Error("这是一句问候语，请点击「自由对话」聊天。")
+  if(i===2&&isLab($("taskProfile").value)&&!$("localOnly").checked&&isGreeting(d))throw Error("这是一句问候语，请点击「自由对话」聊天。")
   status("正在处理，首次载入本地组件需要一点时间…")
   const snapshot={...d}
   if(i===2)snapshot.reviewImages=$("reviewImages").checked
@@ -732,7 +732,7 @@ function output(i,original=false){
  }
  const retryImages=i===2&&figures(r.text,r.media).some(f=>f.uri)?'<label class="keep"><input type="checkbox" id="retryImages" '+(r.reviewImages===false?"":"checked")+'>重新校对时同时发送图片</label>':""
  const retry=i&&!r.paused?'<details id="retryConfig"><summary>'+(i===2?'复审模型 · Qwen 强制加密':'切换复审模型')+'</summary>'+profiles.picker(i)+retryImages+'</details>':""
- const labReport=i===2&&r.aiRun?.model==="Qwen3.5-9B"
+ const labReport=i===2&&["Qwen3.5-9B","Qwen4-35B-A3B"].includes(r.aiRun?.model)
  const saveState=i!==2?storageText(task):labReport?(r.labSaved?"已保存到服务器（加密）":"未确认服务器保存，请导出报告"):task?"本机旧记录，修改仅在当前页面保留。":"报告仅在本页保留，请及时导出。"
  const notice='<small id="saveState">'+esc(saveState)+'</small>'+
   (labReport?'<a href="https://team-sci.weitu888.top/#history" target="_blank" rel="noopener noreferrer">服务器历史 ↗</a>':'')+
@@ -748,8 +748,9 @@ function output(i,original=false){
  if(i===2){
   linkProof(main)
   const picker=$("retryConfig")?.querySelector("select")
+  if(picker&&labReport)picker.value=r.aiRun.model==="Qwen4-35B-A3B"?lab4:labId
   if(picker)picker.onchange=()=>{
-   $("retryConfig").querySelector("summary").textContent=picker.value===labId?"复审模型 · Qwen 强制加密":"复审模型 · 外部 API"
+   $("retryConfig").querySelector("summary").textContent=isLab(picker.value)?"复审模型 · Qwen 强制加密":"复审模型 · 外部 API"
   }
  }
  if(i===2)main.querySelectorAll("[data-n]").forEach(x=>x.onchange=()=>{
