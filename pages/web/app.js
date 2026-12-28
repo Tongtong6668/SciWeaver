@@ -13,7 +13,7 @@ const desc=["从一个生活中的疑问写起，用日常语言讲清健康知�
 const drafts=[{topic:"",term:"",size:"中篇"},{text:"",media:null,theme:"发表定稿",credits:"",url:"",title:"",author:""},{text:"",media:null,materials:"",ethics:"未核验",submission:"未核验",similarity:"",limit:""}]
 const results=[]
 const savedOptions=[true,true]
-const proofDestination="稿件、表格数据和所选图片在浏览器加密后，仅由课题组本地服务器 lab05 解密校对，不发送给外部模型。"
+const proofDestination="稿件、表格数据和所选图片在浏览器加密后，仅由课题组本地服务器解密校对，不发送给外部模型。"
 const currentTasks=[]
 const keepWarnings=new Set()
 function forget(id){
@@ -78,7 +78,7 @@ async function recall(id,edit=false){
   if(location.href===marker)main.innerHTML=panel('<p>无法打开这条记录，请检查当前浏览器是否有记录，或稍后重试。</p><a href="/history">返回历史记录</a>')
  }
 }
-const externalNotice="这次校对将把稿件交给外部 API 服务商处理。仅使用 HTTPS 传输，不经过 lab05 的内容加密和存储。请确认已脱敏，调用可能计费。"
+const externalNotice="这次校对将通过 HTTPS 把稿件交给外部 API 服务商处理。课题组服务器不参与加密和存储。请确认已脱敏，调用可能计费。"
 function requireSecureProof(id){
  if(!id||!window.isSecureContext||!globalThis.crypto?.subtle)throw Error("无法建立安全连接，稿件未发送。请使用支持加密的浏览器通过 HTTPS 打开本页。")
 }
@@ -497,7 +497,7 @@ function retryAI(i,r,task){
   const include=$("retryImages")?.checked??false
   const n=include?figures(r.text,r.media).filter(f=>f.uri).length:0
   if(i===2)requireSecureProof(selected)
-  const receiver=selected===labId?"经浏览器加密，由 Cloudflare 转发至课题组本地服务器 lab05 校对并加密保存，仅本人和指定管理员可查看。":i===2?externalNotice:"可能计费。"
+  const receiver=selected===labId?"经浏览器加密，由 Cloudflare 转发至课题组本地服务器校对并加密保存，仅本人和指定管理员可查看。":i===2?externalNotice:"可能计费。"
   if(!confirm("将把正文、表格文字和图注"+(n?"以及 "+n+" 张图片（每张另发一次全文）":"")+"发送给「"+($("taskProfile").selectedOptions[0].textContent)+"」，"+receiver+"继续吗？"))return
   await processAI(r,i,selected,include)
   if(i!==2){setSnapshot(task,r);await persist(task)}
@@ -653,18 +653,18 @@ function entry(i){
     const info=$("proofEncryption")
     info.dataset.route=lab?"lab":off?"local":"external"
     info.querySelector("strong").textContent=lab?"强制加密":off?"仅本机处理":"外部 API"
-    info.querySelector("span").textContent=lab?proofDestination:off?"稿件不上传，不调用模型。":"稿件将通过 HTTPS 交给所选外部服务商处理，不经过 lab05。"
+    info.querySelector("span").textContent=lab?proofDestination:off?"稿件不上传，不调用模型。":"稿件将通过 HTTPS 交给所选外部服务商处理，不经过课题组服务器。"
    }
    selected.disabled=off||(i!==2&&!selected.value)
    const n=i===2?figures(d.text,d.media).filter(f=>f.uri).length:0
    if(i===2)$("imageOption").hidden=!n||off||!selected.value
    const send=n&&$("reviewImages").checked
    if(!off&&i===2&&selected.value===labId){
-    $("sendInfo").textContent="上下文窗口 32,768 tokens。校对报告会显示本次生成速度。"+(n?(send?"将一并校对 "+n+" 张图片。":"本次不发送图片。"):"")+"密文经 Cloudflare 转发。稿件和报告自动加密保存到 lab05，仅本人和指定管理员可查看。补充核验材料只在本机处理，请先脱敏。"
+    $("sendInfo").textContent="上下文窗口 32,768 tokens。校对报告会显示本次生成速度。"+(n?(send?"将一并校对 "+n+" 张图片。":"本次不发送图片。"):"")+"密文经 Cloudflare 转发。稿件和报告自动加密保存到服务器，仅本人和指定管理员可查看。补充核验材料只在本机处理，请先脱敏。"
     return
    }
    $("sendInfo").textContent=off?"仅在本机处理，不发送稿件。":selected.value?i===2?
-    "已选择外部 API。正文、表格和图注将通过 HTTPS 交给外部服务商，不经过 lab05。"+(send?"正文 1 次，另有 "+n+" 张图片逐张随全文发送，合计最多 "+(n+1)+" 次请求。":n?"本次不发送图片。":"全文 1 次请求。")+"请先自行脱敏，可能计费。"
+    "已选择外部 API。正文、表格和图注将通过 HTTPS 交给外部服务商，不经过课题组服务器。"+(send?"正文 1 次，另有 "+n+" 张图片逐张随全文发送，合计最多 "+(n+1)+" 次请求。":n?"本次不发送图片。":"全文 1 次请求。")+"请先自行脱敏，可能计费。"
     :"点击开始后自动将正文、表格文字和图注交给所选 API 审阅。请先脱敏，长稿会分段请求，最多 12 次，可能计费。" :i===2?"本次仅在本机处理。选择课题组本地大模型后，登录即可校对。":"未配置 API，本次仅在本机处理。添加配置即可自动审阅。"
   }
   selected.onchange=$("localOnly").onchange=message
@@ -733,7 +733,7 @@ function output(i,original=false){
  const retryImages=i===2&&figures(r.text,r.media).some(f=>f.uri)?'<label class="keep"><input type="checkbox" id="retryImages" '+(r.reviewImages===false?"":"checked")+'>重新校对时同时发送图片</label>':""
  const retry=i&&!r.paused?'<details id="retryConfig"><summary>'+(i===2?'复审模型 · Qwen 强制加密':'切换复审模型')+'</summary>'+profiles.picker(i)+retryImages+'</details>':""
  const labReport=i===2&&r.aiRun?.model==="Qwen3.5-9B"
- const saveState=i!==2?storageText(task):labReport?(r.labSaved?"已保存到 lab05（加密）":"未确认服务器保存，请导出报告"):task?"本机旧记录，修改仅在当前页面保留。":"报告仅在本页保留，请及时导出。"
+ const saveState=i!==2?storageText(task):labReport?(r.labSaved?"已保存到服务器（加密）":"未确认服务器保存，请导出报告"):task?"本机旧记录，修改仅在当前页面保留。":"报告仅在本页保留，请及时导出。"
  const notice='<small id="saveState">'+esc(saveState)+'</small>'+
   (labReport?'<a href="https://team-sci.weitu888.top/#history" target="_blank" rel="noopener noreferrer">服务器历史 ↗</a>':'')+
   (i!==2||task?'<a href="/history">本机历史记录</a>':'')+
@@ -776,18 +776,46 @@ function output(i,original=false){
  }
  })
 }
-async function admin(){
- main.innerHTML='<div class="narrow">'+panel('<h1>管理员工作台</h1><div id="adminBox">正在核对会话…</div><div id="status" role="status"></div>')+'</div>'
+function admin(){
+ main.innerHTML='<div class="admin-head"><h1>管理</h1><div role="group" aria-label="管理功能">'+
+  '<button id="teamTab" aria-pressed="true">全员记录</button><button id="creditTab" aria-pressed="false">编校署名</button></div></div>'+
+  '<div id="teamPanel"></div><div id="creditPanel" class="narrow" hidden>'+panel('<h2>编校署名</h2><div id="adminBox">正在核对会话…</div><div id="status" role="status"></div>')+'</div>'
+ const origin="https://team-sci.weitu888.top"
+ function showTeam(team){
+  $("teamTab").setAttribute("aria-pressed",String(team))
+  $("creditTab").setAttribute("aria-pressed",String(!team))
+  $("creditPanel").hidden=team
+  $("teamPanel").hidden=!team
+  if(!team)return adminCredits()
+  const frame=document.createElement("iframe")
+  frame.id="adminRecords"
+  frame.title="全员记录 · 按邮箱查看对话和校对"
+  frame.referrerPolicy="no-referrer"
+  // The team origin owns authentication, authorization and the entire list.
+  // A successful login redirects without the hash. Reopen the same view.
+  frame.onload=()=>frame.contentWindow?.postMessage({type:"sw-open-admin"},origin)
+  frame.src=origin+"/portal/chat#admin-history"
+  $("teamPanel").replaceChildren(frame)
+ }
+ $("teamTab").onclick=()=>{if($("teamPanel").hidden)showTeam(true)}
+ $("creditTab").onclick=()=>{if($("creditPanel").hidden){$("teamPanel").replaceChildren();showTeam(false)}}
+ showTeam(true)
+}
+async function adminCredits(){
  const box=$("adminBox")
+ box.textContent="正在核对会话…"
+ status("")
  try{
  const s=await api("session")
+ if(!box.isConnected)return
  box.innerHTML='<p>已登录 · 管理专属编校署名</p><pre>'+esc(s.credits||"尚未配置署名")+'</pre>'+actions(button("use","带入公众号排版","primary"),button("logout","退出登录"))
  bind("use",()=>{drafts[1].credits=s.credits;go("/layout")})
  bind("logout",async()=>{await api("logout");location.replace("/")})
  }catch(e){
- box.innerHTML='<form><label>管理邮箱<input id="email" type="email" autocomplete="username"></label><label>固定密码<input id="password" type="password" autocomplete="current-password"></label>'+button("login","进入工作台","primary")+'</form>'
+ if(!box.isConnected)return
+ box.innerHTML='<form><label>管理邮箱<input id="email" type="email" autocomplete="username"></label><label>固定密码<input id="password" type="password" autocomplete="current-password"></label>'+button("login","进入编校署名","primary")+'</form>'
  if(e.message!=="请登录")status(e.message)
- bind("login",async()=>{const password=$("password").value;$("password").value="";await api("login",{email:$("email").value,password});await admin()})
+ bind("login",async()=>{const password=$("password").value;$("password").value="";await api("login",{email:$("email").value,password});if(box.isConnected)await adminCredits()})
  }
 }
 main.addEventListener("click",e=>{
@@ -804,6 +832,8 @@ function render(){
  hideChat()
  main.classList.remove("wide")
  main.classList.toggle("chat-page",location.pathname==="/chat")
+ main.classList.toggle("admin-page",location.pathname==="/admin")
+ document.querySelector('header a[href="/admin"]').classList.toggle("active",location.pathname==="/admin")
  const [r,kind,mode]=location.pathname.split("/").slice(1),i=routes.indexOf(r)
  const id=new URLSearchParams(location.search).get("record")
  document.getElementById("archives")?.classList.toggle("active",r==="history")

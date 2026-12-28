@@ -3,6 +3,18 @@
 
 #configure{font-size:14px;font-weight:600;padding:8px 13px;border:1px solid #bed7d2;border-radius:10px;color:#07685e;background:#fff}
 #configure.active,#configure:hover{background:#e1f2ed}
+body:has(>main.admin-page){display:grid;grid-template-rows:auto minmax(0,1fr);height:100vh;height:100dvh;min-height:0;padding-bottom:env(safe-area-inset-bottom,0)}
+body:has(>main.admin-page)>footer{display:none}
+body:has(>main.admin-page)>header nav{min-height:52px;padding-block:6px}
+#main.admin-page{display:flex;flex-direction:column;min-height:0;height:100%;padding:12px 0;overflow:auto}
+.admin-head,.admin-head [role="group"]{display:flex;align-items:center;gap:6px}
+.admin-head{justify-content:space-between;margin-bottom:12px}
+.admin-head h1{font-size:21px;margin:0}
+.admin-head button{padding:6px 14px}
+.admin-head button[aria-pressed="true"]{background:#08756b;color:white;border-color:#08756b}
+#teamPanel{flex:1;min-height:230px}
+#adminRecords{display:block;width:100%;height:100%;background:white;border:1px solid #d7e4df;border-radius:14px}
+#creditPanel{width:100%;margin:16px auto}
 .api-grid{display:grid;grid-template-columns:minmax(310px,2fr) minmax(0,3fr);gap:22px;align-items:start;margin-top:20px}
 .api-grid h2{font-size:20px}.api-grid .actions{gap:8px}.api-grid button{padding:8px 11px}
 .api-card{padding:20px 0 4px;border-top:1px solid #dce8e5;overflow-wrap:anywhere}
